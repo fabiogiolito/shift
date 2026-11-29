@@ -138,6 +138,8 @@ public final class RemoteServer {
         snapshot.schedules = model.schedules
         snapshot.scheduleDraft = model.scheduleDraft
         snapshot.pushStates = model.pushStates
+        snapshot.plans = model.plans
+        snapshot.planActivity = model.planActivity
         return snapshot
     }
 
@@ -283,6 +285,16 @@ public final class RemoteServer {
             model.scheduleDraft = nil
         case .discardScheduleDraft(let id):
             if model.scheduleDraft?.id == id { model.scheduleDraft = nil }
+        case .createPlan(let id, let idea, let attachments):
+            return .success(.planID(model.createPlan(projectID: id, idea: idea, attachments: attachments)))
+        case .planText(let id): return .success(.text(model.planText(id)))
+        case .savePlanText(let id, let text): model.savePlanText(id, text)
+        case .revisePlan(let id, let text, let attachments): model.revisePlan(id, text: text, attachments: attachments)
+        case .stopPlan(let id): model.stopPlan(id)
+        case .deletePlan(let id): model.deletePlan(id)
+        case .approvePlan(let id): return .success(.taskID(await model.approvePlan(id)))
+        case .addPlanTags(let id, let tags): model.addTags(planID: id, tags)
+        case .removePlanTag(let id, let tag): model.removeTag(planID: id, tag)
         case .baseServerURL(let id):
             let url = await model.baseServerURL(projectID: id)
             // ponytail: stays shared until Tailscale's serve config is reset; it only points at a port on this Mac,

@@ -89,13 +89,18 @@ struct TaskListView: View {
         let closed = tasks.filter(\.status.isClosed).sorted { ($0.mergedAt ?? .distantPast) > ($1.mergedAt ?? .distantPast) }
         let project = model.state.projects.first { $0.id == projectID }
         let schedules = model.schedules(in: projectID)
+        let allPlans = model.plans(in: projectID)
+        let plans = allPlans.filter(shows)
         let tagNames: [String] = project?.tagNames ?? []
         List {
             if let project { Section { ChatRow(project: project) } }
             if !active.isEmpty {
                 Section { ForEach(active) { TaskRow(task: $0) } }
             }
-            // As on the Mac: between the tasks and the closed ones.
+            // As on the Mac: plans, then schedules, between the tasks and the closed ones.
+            if !plans.isEmpty {
+                Section("Plans") { ForEach(plans) { PlanRow(plan: $0) } }
+            }
             if !schedules.isEmpty {
                 Section("Scheduled") { ForEach(schedules) { ScheduleRow(schedule: $0) } }
             }
@@ -114,10 +119,10 @@ struct TaskListView: View {
         .task(id: search) { await searchMac() }
         .onChange(of: tagNames) { _, names in tagFilter.formIntersection(names.map { $0.lowercased() }) }
         .overlay {
-            if tasks.isEmpty && !all.isEmpty {
+            if tasks.isEmpty && plans.isEmpty && !(all.isEmpty && allPlans.isEmpty) {
                 EmptyState("No Matching Tasks", systemImage: "line.3.horizontal.decrease.circle",
                            description: Text(search.isEmpty ? "No tasks have the chosen tags." : "No tasks match the search."))
-            } else if tasks.isEmpty && schedules.isEmpty {
+            } else if tasks.isEmpty && plans.isEmpty && schedules.isEmpty {
                 EmptyState(title: "No Tasks", systemImage: "tray", description: Text("Start one here or in Shift on your Mac.")) {
                     Button("New Task") { isCreating = true }.buttonStyle(.borderedProminent)
                 }
@@ -180,6 +185,12 @@ struct TaskListView: View {
     private func shows(_ task: TaskItem) -> Bool {
         let tagged = tagFilter.isEmpty || (task.tags ?? []).contains { tagFilter.contains($0.lowercased()) }
         return tagged && (task.matches(search) || macMatches.contains(task.id))
+    }
+
+    private func shows(_ plan: Plan) -> Bool {
+        let tagged = tagFilter.isEmpty || (plan.tags ?? []).contains { tagFilter.contains($0.lowercased()) }
+        let query = search.trimmingCharacters(in: .whitespaces)
+        return tagged && (query.isEmpty || plan.title.localizedStandardContains(query))
     }
 
     private func filterMenu(_ project: Project) -> some View {
@@ -364,6 +375,8 @@ private struct NewTaskView: View {
     @Environment(RemoteModel.self) private var model
     let projectID: UUID
     @State private var taskID: Int?
+    /// Sent `/plan …`: the plan, shown in place as a task would be.
+    @State private var planID: UUID?
     /// The branch it starts from, if not the project's.
     @State private var base: String?
     @State private var branches: [String] = []
@@ -374,13 +387,20 @@ private struct NewTaskView: View {
         // The Mac's reply can come just ahead of the task itself.
         if let taskID, model.task(taskID) != nil {
             TaskDetailView(taskID: taskID)
+        } else if let planID, model.plan(planID) != nil {
+            PlanDetailView(planID: planID)
         } else if showsChat, let project = model.state.projects.first(where: { $0.id == projectID }) {
             ChatView(project: project)
         } else {
             Color.clear
                 .safeAreaBar(edge: .bottom) {
-                    PromptBar(placeholder: "What should it do?", focusesOnAppear: true, commands: [.schedule],
+                    PromptBar(placeholder: "What should it do?", focusesOnAppear: true, commands: [.plan, .schedule],
                               accessory: AnyView(branchMenu)) { text, attachments in
+                        // As on the Mac: a plan to review before any task, drafted from the idea; blank without one.
+                        if let idea = Prompt.command("plan", text) {
+                            planID = await model.createPlan(projectID: projectID, idea: idea, attachments: attachments)
+                            return planID != nil
+                        }
                         // As on the Mac: the words go to the project chat, whose agent asks what's missing and opens the
                         // schedule form there. Alone, it would open an empty form on the Mac, out of sight: it needs words.
                         if let words = Prompt.command("schedule", text) {
@@ -782,17 +802,18 @@ private struct ResponsePanel: View {
     }
 }
 
-/// A `/command` the + menu offers: `/schedule`, `/task`.
+/// A `/command` the + menu offers: `/plan`, `/schedule`, `/task`.
 struct PromptCommand {
     let name: String
     let title: String
     let systemImage: String
 
+    static let plan = PromptCommand(name: "plan", title: "New Plan", systemImage: "doc.text")
     static let schedule = PromptCommand(name: "schedule", title: "New Schedule", systemImage: "calendar.badge.clock")
     static let task = PromptCommand(name: "task", title: "New Task", systemImage: "plus.square")
 }
 
-private struct PromptBar: View {
+struct PromptBar: View {
     @Environment(RemoteModel.self) private var model
     var placeholder = "Ask for changes…"
     var focusesOnAppear = false

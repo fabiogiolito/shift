@@ -263,6 +263,35 @@ final class RemoteModel {
     func saveScheduleDraft(_ id: UUID) async { await perform(.saveScheduleDraft(scheduleID: id)) }
     func discardScheduleDraft(_ id: UUID) async { await perform(.discardScheduleDraft(scheduleID: id)) }
 
+    /// The new plan, drafted by the agent from `idea` (blank without one). nil if it couldn't be made, having said why.
+    func createPlan(projectID: UUID, idea: String, attachments: [String]) async -> UUID? {
+        guard case .planID(let id)? = await perform(.createPlan(projectID: projectID, idea: idea, attachments: attachments)) else { return nil }
+        if id == nil { lastError = "Your Mac couldn't make this plan." }
+        return id
+    }
+
+    /// The document as it is on the Mac now. nil if it couldn't be had.
+    func planText(_ id: UUID) async -> String? {
+        guard case .text(let text)? = await perform(.planText(planID: id), quietly: true) else { return nil }
+        return text
+    }
+
+    func savePlanText(_ id: UUID, _ text: String) async { await perform(.savePlanText(planID: id, text: text)) }
+    /// False if it didn't get through.
+    @discardableResult
+    func revisePlan(_ id: UUID, text: String, attachments: [String]) async -> Bool {
+        await perform(.revisePlan(planID: id, text: text, attachments: attachments)) != nil
+    }
+    func stopPlan(_ id: UUID) async { await perform(.stopPlan(planID: id)) }
+    func deletePlan(_ id: UUID) async { await perform(.deletePlan(planID: id)) }
+    /// The task implementing it.
+    func approvePlan(_ id: UUID) async -> Int? {
+        guard case .taskID(let taskID)? = await perform(.approvePlan(planID: id)) else { return nil }
+        return taskID
+    }
+    func addTags(planID: UUID, _ tags: String) async { await perform(.addPlanTags(planID: planID, tags: tags)) }
+    func removeTag(planID: UUID, _ tag: String) async { await perform(.removePlanTag(planID: planID, tag: tag)) }
+
     /// A new schedule the Mac has filled in for this project (the chat drafted it), waiting to be saved.
     func scheduleDraft(projectID: UUID) -> Schedule? {
         guard let draft = state.scheduleDraft, draft.projectID == projectID, schedule(draft.id) == nil else { return nil }
@@ -420,6 +449,13 @@ final class RemoteModel {
         return Set(ids)
     }
     func schedule(_ id: UUID) -> Schedule? { state.schedules?.first { $0.id == id } }
+    /// Newest first, as on the Mac.
+    func plans(in projectID: UUID) -> [Plan] {
+        (state.plans ?? []).filter { $0.projectID == projectID }.sorted { $0.createdAt > $1.createdAt }
+    }
+    func plan(_ id: UUID) -> Plan? { state.plans?.first { $0.id == id } }
+    /// What the agent is doing while it writes the plan. nil: it isn't.
+    func planActivity(_ id: UUID) -> String? { state.planActivity?[id] }
     func chat(projectID: UUID) -> ProjectChat? { state.chats.first { $0.projectID == projectID } }
 
     /// The task's dev server, while it runs.

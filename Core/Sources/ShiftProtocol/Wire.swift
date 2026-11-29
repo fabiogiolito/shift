@@ -120,6 +120,18 @@ public enum RemoteCommand: Codable, Equatable, Sendable {
     /// Answered with `.logBytes`: up to `length` bytes of the log, ending at `before`, nil: at its end. What the phone
     /// shows of a long chat first, and more of as it scrolls back. A Mac from before it doesn't know it.
     case logBytes(log: AgentLog, before: UInt64?, length: Int)
+    /// Plans, as the Mac's plan page. A Mac from before them doesn't know these. `createPlan` is answered with `.planID`,
+    /// `planText` with `.text` (the document as it is now), `approvePlan` with `.taskID` of the task implementing it.
+    case createPlan(projectID: UUID, idea: String, attachments: [String])
+    case planText(planID: UUID)
+    case savePlanText(planID: UUID, text: String)
+    case revisePlan(planID: UUID, text: String, attachments: [String])
+    case stopPlan(planID: UUID)
+    case deletePlan(planID: UUID)
+    case approvePlan(planID: UUID)
+    /// Comma-separated, as `AppModel.addTags(planID:)`.
+    case addPlanTags(planID: UUID, tags: String)
+    case removePlanTag(planID: UUID, tag: String)
 }
 
 public enum RemoteResult: Codable, Equatable, Sendable {
@@ -134,6 +146,7 @@ public enum RemoteResult: Codable, Equatable, Sendable {
     case taskIDs([Int])
     /// Where `data` starts in the log.
     case logBytes(offset: UInt64, data: Data)
+    case planID(UUID?)
 }
 
 public struct AttachmentUploaded: Codable, Equatable, Sendable {
@@ -165,6 +178,9 @@ public enum ServerMessage: Codable, Equatable, Sendable {
     case scheduleDraft(Schedule?)
     /// All of them, whenever any changes. An older phone skips it.
     case pushStates([UUID: PushState])
+    /// All of them, whenever any changes. An older phone skips these.
+    case plans([Plan])
+    case planActivity([UUID: String])
     /// One reply per `.command`: a result, or why there is none.
     case reply(id: Int, result: RemoteResult?, error: String?)
     /// Bytes of a subscribed log, from `offset`.
@@ -190,6 +206,10 @@ public struct RemoteSnapshot: Codable, Equatable, Sendable {
     public var scheduleDraft: Schedule?
     /// Each project's commits to push. No entry: no remote. Nil: an older Mac.
     public var pushStates: [UUID: PushState]?
+    /// Nil: an older Mac, from before plans.
+    public var plans: [Plan]?
+    /// What the agent is doing in each plan it's writing. No entry: not writing it.
+    public var planActivity: [UUID: String]?
 
     public init() {}
 
@@ -220,6 +240,8 @@ public struct RemoteSnapshot: Codable, Equatable, Sendable {
         if schedules != old.schedules { messages.append(.schedules(schedules ?? [])) }
         if scheduleDraft != old.scheduleDraft { messages.append(.scheduleDraft(scheduleDraft)) }
         if pushStates != old.pushStates { messages.append(.pushStates(pushStates ?? [:])) }
+        if plans != old.plans { messages.append(.plans(plans ?? [])) }
+        if planActivity != old.planActivity { messages.append(.planActivity(planActivity ?? [:])) }
         return messages
     }
 
@@ -243,6 +265,8 @@ public struct RemoteSnapshot: Codable, Equatable, Sendable {
         case .schedules(let schedules): self.schedules = schedules
         case .scheduleDraft(let draft): scheduleDraft = draft
         case .pushStates(let states): pushStates = states
+        case .plans(let plans): self.plans = plans
+        case .planActivity(let activity): planActivity = activity
         case .hello, .reply, .log: break
         }
     }
