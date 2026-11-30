@@ -32,6 +32,11 @@ final class WireTests: XCTestCase {
                                        runs: [ScheduleRun(due: date, outcome: .missed, reason: "Mac was asleep"),
                                               ScheduleRun(due: nil, started: date, taskID: 3001, outcome: .review, summary: "Done")],
                                        createdAt: date)]
+        var plan = Plan(projectID: project.id, title: "Dark mode", path: "/plans/dark-mode.md", createdAt: date,
+                        prompts: [Prompt(text: "dark mode", date: date)])
+        plan.tags = ["ui"]
+        snapshot.plans = [plan]
+        snapshot.planActivity = [plan.id: "Reading the code"]
         return snapshot
     }
 
@@ -44,6 +49,7 @@ final class WireTests: XCTestCase {
             .chat(snapshot.chats[0]), .chatRemoved(id), .pullRequest(taskID: 1, nil), .pullRequest(taskID: 1, snapshot.pullRequests[3001]),
             .build(BuildKey(taskID: 1, targetID: id), .building), .usage(.codex, nil), .chatApproval(projectID: id, "x"), .replyingChats([id]),
             .schedules(snapshot.schedules!), .schedules([]), .pushStates([id: PushState(remote: "origin", unpushed: 2, branches: ["main"])]), .scheduleDraft(snapshot.schedules![0]), .scheduleDraft(nil),
+            .plans(snapshot.plans!), .planActivity([id: "x"]), .reply(id: 6, result: .planID(id), error: nil),
             .reply(id: 1, result: .diff(diff), error: nil), .reply(id: 2, result: nil, error: "no"), .reply(id: 3, result: .changes(DiffSummary()), error: nil),
             .reply(id: 4, result: .url(nil), error: nil), .reply(id: 5, result: .taskID(4), error: nil),
             .log(.task(1), offset: 9, data: Data([0, 255])), .log(.chat(id), offset: 0, data: Data()),
@@ -58,6 +64,9 @@ final class WireTests: XCTestCase {
             .sendChat(projectID: id, text: "t", attachments: []), .answerChatApproval(projectID: id, allow: true), .stopChat(projectID: id), .newChat(projectID: id), .baseServerURL(projectID: id),
             .runScheduleNow(scheduleID: id), .setSchedulePaused(scheduleID: id, paused: true),
             .saveScheduleDraft(scheduleID: id), .discardScheduleDraft(scheduleID: id),
+            .createPlan(projectID: id, idea: "i", attachments: []), .planText(planID: id), .savePlanText(planID: id, text: "# t"),
+            .revisePlan(planID: id, text: "t", attachments: ["/a"]), .stopPlan(planID: id), .deletePlan(planID: id), .approvePlan(planID: id),
+            .addPlanTags(planID: id, tags: "a, b"), .removePlanTag(planID: id, tag: "a"),
         ]
         commands.forEach { roundTrip(ClientMessage.command(CommandRequest(id: 1, command: $0))) }
         roundTrip(ClientMessage.hello(version: 1, device: "iPhone"))
@@ -114,6 +123,8 @@ final class WireTests: XCTestCase {
         new.schedules![0].paused = false
         new.scheduleDraft = new.schedules![0]
         new.pushStates = [old.projects[0].id: PushState(remote: "origin", unpushed: 1, branches: ["main"])]
+        new.plans![0].title = "Light mode"
+        new.planActivity = [:]
         let messages = new.changes(since: old)
         // Whole entities, and only the ones that changed.
         XCTAssertTrue(messages.contains { if case .task(let task) = $0 { task.id == 3001 && task.title == "Renamed" } else { false } })
@@ -379,6 +390,23 @@ final class RemoteServerTests: XCTestCase {
         XCTAssertEqual(model.schedule(schedule.id)?.paused, true)
         _ = await server.perform(.setSchedulePaused(scheduleID: schedule.id, paused: false))
         XCTAssertEqual(model.schedule(schedule.id)?.paused, false)
+    }
+
+    func testPlansAreReadEditedAndApprovedFromThePhone() async throws {
+        guard case .planID(let id?)? = await server.perform(.createPlan(projectID: project.id, idea: "", attachments: [])).0 else {
+            return XCTFail("no plan")
+        }
+        XCTAssertEqual(RemoteServer.snapshot(of: model).plans, model.plans)
+        _ = await server.perform(.savePlanText(planID: id, text: "# Dark mode\n\nA dark theme.\n"))
+        let text = await server.perform(.planText(planID: id))
+        XCTAssertEqual(text.0, .text("# Dark mode\n\nA dark theme.\n"))
+        XCTAssertEqual(model.plan(id)?.title, "Dark mode")
+        _ = await server.perform(.addPlanTags(planID: id, tags: "ui, theme"))
+        _ = await server.perform(.removePlanTag(planID: id, tag: "theme"))
+        XCTAssertEqual(model.plan(id)?.tags, ["ui"])
+        guard case .taskID(let taskID?)? = await server.perform(.approvePlan(planID: id)).0 else { return XCTFail("no task") }
+        XCTAssertEqual(model.task(taskID)?.title, "Dark mode")
+        XCTAssertNil(model.plan(id))
     }
 
     func testScheduleDraftIsSavedOrDiscardedFromThePhone() async throws {
