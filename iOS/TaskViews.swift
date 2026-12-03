@@ -6,6 +6,7 @@ import SwiftUI
 
 struct ProjectsView: View {
     @Environment(RemoteModel.self) private var model
+    @Binding var selection: UUID?
     @State private var confirmingForget = false
 
     var body: some View {
@@ -15,7 +16,7 @@ struct ProjectsView: View {
             } else if model.state.projects.isEmpty {
                 EmptyState("No Projects", systemImage: "folder", description: Text("Add a project in Shift on your Mac."))
             } else {
-                List(model.state.projects) { project in
+                List(model.state.projects, selection: $selection) { project in
                     NavigationLink(value: project.id) {
                         let tasks = model.tasks(in: project.id)
                         LabeledContent {
@@ -590,6 +591,7 @@ private struct LogSheet: View {
 
 struct TaskDetailView: View {
     @Environment(RemoteModel.self) private var model
+    @Environment(\.openURL) private var openURL
     let taskID: Int
     @State private var stream: LogStream?
     @State private var previewURL: URL?
@@ -604,15 +606,12 @@ struct TaskDetailView: View {
             let responses = TranscriptTurn.responses(to: task.prompts, in: stream?.turns ?? [])
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    Text(task.title).font(.title2.bold())
+                    Text(task.title).font(.title3.bold())
                     if let about = task.summary ?? task.description { MarkdownText(text: about) }
                     if task.tags?.isEmpty == false { TaskTags(tags: task.tags, project: model.state.projects.first { $0.id == task.projectID }, large: true) }
                     TaskStatusView(task: task)
                     if let shots = task.screenshots, !shots.isEmpty { ScreenshotsRow(shots: shots.reversed()) }
                     if let changes, !changes.files.isEmpty { ChangesRow(taskID: taskID, changes: changes) }
-                    if let project = model.state.projects.first(where: { $0.id == task.projectID }) {
-                        TaskActions(task: task, project: project)
-                    }
                     PromptList(prompts: task.prompts) { openPrompt = $0 }
                 }
                 .padding()
@@ -633,23 +632,29 @@ struct TaskDetailView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                StatusIcon(status: task.status, pullRequestOpen: model.state.pullRequests[task.id]?.state == .open,
-                           mergedByPullRequest: task.mergedPullRequest != nil).accessibilityLabel(task.status.label)
-                if model.canPreview(task) {
-                    if startingPreview {
-                        ProgressView()
-                    } else {
-                        Button("Preview", systemImage: "safari") {
-                            startingPreview = true
-                            Task {
-                                previewURL = await model.startPreview(taskID: taskID)
-                                startingPreview = false
+                ToolbarItemGroup {
+                    StatusIcon(status: task.status, pullRequestOpen: model.state.pullRequests[task.id]?.state == .open,
+                               mergedByPullRequest: task.mergedPullRequest != nil).accessibilityLabel(task.status.label)
+                    if model.canPreview(task) {
+                        if startingPreview {
+                            ProgressView()
+                        } else {
+                            Button("Preview", systemImage: "safari") {
+                                startingPreview = true
+                                Task {
+                                    previewURL = await model.startPreview(taskID: taskID)
+                                    startingPreview = false
+                                }
                             }
                         }
                     }
+                    if task.status == .working || task.approvalRequest != nil {
+                        Button("Stop", systemImage: "stop.fill") { Task { await model.stop(taskID: taskID) } }
+                    }
                 }
-                if task.status == .working || task.approvalRequest != nil {
-                    Button("Stop", systemImage: "stop.fill") { Task { await model.stop(taskID: taskID) } }
+                if let project = model.state.projects.first(where: { $0.id == task.projectID }), !model.actions(for: task, in: project, openURL: openURL).isEmpty {
+                    ToolbarSpacer(.fixed)
+                    ToolbarItem { TaskActions(task: task, project: project) }
                 }
             }
             .sheet(isPresented: Binding(get: { previewURL != nil }, set: { if !$0 { previewURL = nil } })) {
@@ -1374,32 +1379,28 @@ private struct TaskActions: View {
     var body: some View {
         if let main = actions.first {
             let base = task.base(in: project)
-            HStack {
-                Button { perform(main) } label: {
-                    Text(main.title).lineLimit(1).frame(maxWidth: .infinity, maxHeight: .infinity)
+            // As on the Mac: a split button in the toolbar. A tap does the main action; holding it offers the rest.
+            Menu {
+                ForEach(actions.dropFirst(), id: \.title) { action in
+                    Button(action.title, systemImage: action.systemImage) { perform(action) }
                 }
-                .buttonStyle(.borderedProminent)
-                Menu {
-                    ForEach(actions.dropFirst(), id: \.title) { action in
-                        Button(action.title, systemImage: action.systemImage) { perform(action) }
-                    }
-                    Divider()
-                    Button("Merge in latest from base branch", systemImage: "arrow.down") {
-                        isBusy = true
-                        Task { syncConflicts = await model.syncBase(taskID: task.id); isBusy = false }
-                    }
-                    // The current base is always offered, so the picker is valid before branches load.
-                    Picker("Base Branch", selection: Binding(get: { base }, set: { if $0 != base { newBase = $0 } })) {
-                        ForEach(branches.contains(base) ? branches : [base] + branches, id: \.self) { Text($0) }
-                    }
-                    .pickerStyle(.menu)
-                } label: {
-                    Label("More", systemImage: "ellipsis").labelStyle(.iconOnly).frame(maxHeight: .infinity)
+                Divider()
+                Button("Merge in latest from base branch", systemImage: "arrow.down") {
+                    isBusy = true
+                    Task { syncConflicts = await model.syncBase(taskID: task.id); isBusy = false }
                 }
-                .buttonStyle(.bordered)
+                // The current base is always offered, so the picker is valid before branches load.
+                Picker("Base Branch", selection: Binding(get: { base }, set: { if $0 != base { newBase = $0 } })) {
+                    ForEach(branches.contains(base) ? branches : [base] + branches, id: \.self) { Text($0) }
+                }
+                .pickerStyle(.menu)
+            } label: {
+                Text(main.title)
+            } primaryAction: {
+                perform(main)
             }
-            .fixedSize(horizontal: false, vertical: true) // The menu as tall as the button.
-            .controlSize(.large)
+            .menuStyle(.button)
+            .buttonStyle(.glassProminent)
             .disabled(isBusy || model.link != .online)
             .task(id: model.link) {
                 if model.link == .online { branches = await model.branches(projectID: project.id) }
