@@ -4,17 +4,12 @@ import SwiftUI
 // Schedules on the phone: see them and their runs, Run Now, Pause and Resume, and save one the chat drafted.
 // Editing every field and deleting stay on the Mac.
 
-/// What opens a schedule's page in the navigation stack (a bare UUID opens a project).
-struct ScheduleLink: Hashable {
-    let id: UUID
-}
-
 /// In a project's list, between its tasks and the closed ones.
 struct ScheduleRow: View {
     let schedule: Schedule
 
     var body: some View {
-        NavigationLink(value: ScheduleLink(id: schedule.id)) {
+        NavigationLink(value: DetailItem.schedule(schedule.id)) {
             HStack(alignment: .firstLineCenter, spacing: 12) {
                 Image(systemName: schedule.symbol)
                     .foregroundStyle(.secondary)
