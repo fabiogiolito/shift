@@ -612,6 +612,25 @@ struct TaskDetailView: View {
                     TaskStatusView(task: task)
                     if let shots = task.screenshots, !shots.isEmpty { ScreenshotsRow(shots: shots.reversed()) }
                     if let changes, !changes.files.isEmpty { ChangesRow(taskID: taskID, changes: changes) }
+                    // As on the Mac: the main action, then the preview, each as wide as its label.
+                    let project = model.state.projects.first { $0.id == task.projectID }
+                    let hasActions = project.map { !model.actions(for: task, in: $0, openURL: openURL).isEmpty } ?? false
+                    if hasActions || model.canPreview(task) {
+                        HStack {
+                            if hasActions, let project { TaskActions(task: task, project: project) }
+                            if model.canPreview(task) {
+                                Button("Preview", systemImage: "safari") {
+                                    startingPreview = true
+                                    Task {
+                                        previewURL = await model.startPreview(taskID: taskID)
+                                        startingPreview = false
+                                    }
+                                }
+                                .buttonStyle(.glass)
+                                .disabled(startingPreview)
+                            }
+                        }
+                    }
                     PromptList(prompts: task.prompts) { openPrompt = $0 }
                 }
                 .padding()
@@ -632,29 +651,8 @@ struct TaskDetailView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItemGroup {
-                    StatusIcon(status: task.status, pullRequestOpen: model.state.pullRequests[task.id]?.state == .open,
-                               mergedByPullRequest: task.mergedPullRequest != nil).accessibilityLabel(task.status.label)
-                    if model.canPreview(task) {
-                        if startingPreview {
-                            ProgressView()
-                        } else {
-                            Button("Preview", systemImage: "safari") {
-                                startingPreview = true
-                                Task {
-                                    previewURL = await model.startPreview(taskID: taskID)
-                                    startingPreview = false
-                                }
-                            }
-                        }
-                    }
-                    if task.status == .working || task.approvalRequest != nil {
-                        Button("Stop", systemImage: "stop.fill") { Task { await model.stop(taskID: taskID) } }
-                    }
-                }
-                if let project = model.state.projects.first(where: { $0.id == task.projectID }), !model.actions(for: task, in: project, openURL: openURL).isEmpty {
-                    ToolbarSpacer(.fixed)
-                    ToolbarItem { TaskActions(task: task, project: project) }
+                if task.status == .working || task.approvalRequest != nil {
+                    Button("Stop", systemImage: "stop.fill") { Task { await model.stop(taskID: taskID) } }
                 }
             }
             .sheet(isPresented: Binding(get: { previewURL != nil }, set: { if !$0 { previewURL = nil } })) {
@@ -1379,7 +1377,7 @@ private struct TaskActions: View {
     var body: some View {
         if let main = actions.first {
             let base = task.base(in: project)
-            // As on the Mac: a split button in the toolbar. A tap does the main action; holding it offers the rest.
+            // As on the Mac, a split button: a tap does the main action; holding it offers the rest.
             Menu {
                 ForEach(actions.dropFirst(), id: \.title) { action in
                     Button(action.title, systemImage: action.systemImage) { perform(action) }
