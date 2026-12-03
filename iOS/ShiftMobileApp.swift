@@ -18,30 +18,35 @@ struct ShiftMobileApp: App {
 
 struct RootView: View {
     @Environment(RemoteModel.self) private var model
-    @State private var path = NavigationPath()
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// The project whose tasks are listed. Nil on a narrow screen while the project list shows.
+    @State private var projectID: UUID?
+    /// The last project picked, for a wide screen to list when none is picked.
+    @AppStorage("lastProject") private var lastProject = ""
+    @State private var detailPath = NavigationPath()
+    @State private var columns = NavigationSplitViewVisibility.doubleColumn
+    @State private var compactColumn = NavigationSplitViewColumn.sidebar
 
     #if DEBUG
     /// SHIFT_OPEN, to reach a screen without taps (screenshots): `project=<id>,schedule=<id>,plan=<id>,chat=<project id>,task=<number>`, in order.
-    private static func debugPath() -> NavigationPath {
-        var path = NavigationPath()
+    private func openDebugPath() {
         for item in (ProcessInfo.processInfo.environment["SHIFT_OPEN"] ?? "").split(separator: ",") {
             let parts = item.split(separator: "=", maxSplits: 1).map(String.init)
             guard parts.count == 2 else { continue }
             switch parts[0] {
-            case "project": if let id = UUID(uuidString: parts[1]) { path.append(id) }
-            case "schedule": if let id = UUID(uuidString: parts[1]) { path.append(ScheduleLink(id: id)) }
-            case "plan": if let id = UUID(uuidString: parts[1]) { path.append(PlanLink(id: id)) }
-            case "task": if let id = Int(parts[1]) { path.append(id) }
-            case "chat": if let id = UUID(uuidString: parts[1]) { path.append(ChatLink(projectID: id)) }
+            case "project": if let id = UUID(uuidString: parts[1]) { projectID = id; compactColumn = .content }
+            case "schedule": if let id = UUID(uuidString: parts[1]) { detailPath.append(ScheduleLink(id: id)) }
+            case "plan": if let id = UUID(uuidString: parts[1]) { detailPath.append(PlanLink(id: id)) }
+            case "task": if let id = Int(parts[1]) { detailPath.append(id) }
+            case "chat": if let id = UUID(uuidString: parts[1]) { detailPath.append(ChatLink(projectID: id)) }
             default: break
             }
         }
-        return path
+        if !detailPath.isEmpty { compactColumn = .detail }
     }
     #endif
 
     var body: some View {
-        @Bindable var model = model
         Group {
             if model.pairing == nil {
                 PairingView()
@@ -49,27 +54,20 @@ struct RootView: View {
                 // A stack, not a safe area inset: the navigation bar ignores an inset and ends up under the banner.
                 VStack(spacing: 0) {
                     LinkBanner()
-                    NavigationStack(path: $path) {
-                        ProjectsView()
-                            .navigationDestination(for: UUID.self) { TaskListView(projectID: $0) }
-                            .navigationDestination(for: Int.self) { TaskDetailView(taskID: $0) }
-                            .navigationDestination(for: ScheduleLink.self) { ScheduleDetailView(scheduleID: $0.id) }
-                            .navigationDestination(for: PlanLink.self) { PlanDetailView(planID: $0.id) }
-                            .navigationDestination(for: ChatLink.self) { link in
-                                if let project = model.state.projects.first(where: { $0.id == link.projectID }) { ChatView(project: project) }
-                            }
-                    }
-                    #if DEBUG
-                    .task { path = Self.debugPath() }
-                    #endif
-                    // A tapped notification: its task, over its project. Waits for the task to arrive after a cold launch.
-                    .onChange(of: model.openedTask.flatMap(model.task)?.projectID, initial: true) { _, projectID in
-                        guard let projectID, let taskID = model.openedTask else { return }
-                        path = NavigationPath([projectID])
-                        path.append(taskID)
-                        model.openedTask = nil
-                    }
+                    split
                 }
+                #if DEBUG
+                .task { openDebugPath() }
+                #endif
+                // A tapped notification: its task, over its project. Waits for the task to arrive after a cold launch.
+                .onChange(of: model.openedTask.flatMap(model.task)?.projectID, initial: true) { _, projectID in
+                    guard let projectID, let taskID = model.openedTask else { return }
+                    self.projectID = projectID
+                    detailPath = NavigationPath([taskID])
+                    compactColumn = .detail
+                    model.openedTask = nil
+                }
+                .onChange(of: projectID) { if let projectID { lastProject = projectID.uuidString } }
             }
         }
         .task(id: model.pairing == nil) { await model.checkNotifications() }
@@ -89,6 +87,61 @@ struct RootView: View {
         } message: {
             Text(model.lastError ?? "")
         }
+    }
+
+    /// The picked project, or on a wide screen, where the task list always shows, the last one picked or the first.
+    private var currentProject: Project? {
+        let projects = model.state.projects
+        return projects.first { $0.id == projectID }
+            ?? projects.first { $0.id.uuidString == lastProject }
+            ?? projects.first
+    }
+
+    /// Projects, their tasks, and a task. A narrow screen (an iPhone, a folded iPhone Duo) stacks them; a wide one
+    /// (an unfolded iPhone Duo, an iPad) shows the tasks beside the task, with the projects one tap away.
+    /// The system moves between the two as the device folds, rotates or resizes, keeping what's open.
+    private var split: some View {
+        NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $compactColumn) {
+            ProjectsView(selection: $projectID)
+        } content: {
+            if let project = currentProject {
+                TaskListView(projectID: project.id)
+                    .id(project.id)
+                    .toolbarTitleMenu {
+                        Picker("Project", selection: Binding { project.id } set: {
+                            projectID = $0
+                            detailPath = NavigationPath()
+                        }) {
+                            ForEach(model.state.projects) { Text($0.name).tag($0.id) }
+                        }
+                    }
+            }
+        } detail: {
+            NavigationStack(path: $detailPath) {
+                EmptyState("No Task Selected", systemImage: "checklist", description: Text("Pick a task to see it here."))
+                    // What the task list opens sits right over this placeholder: nothing to go back to.
+                    .destinations(hidesBack: sizeClass == .regular && detailPath.count <= 1)
+            }
+        }
+    }
+}
+
+private extension View {
+    /// Where a task, plan, schedule or chat link goes.
+    func destinations(hidesBack: Bool) -> some View {
+        navigationDestination(for: Int.self) { TaskDetailView(taskID: $0).navigationBarBackButtonHidden(hidesBack) }
+            .navigationDestination(for: ScheduleLink.self) { ScheduleDetailView(scheduleID: $0.id).navigationBarBackButtonHidden(hidesBack) }
+            .navigationDestination(for: PlanLink.self) { PlanDetailView(planID: $0.id).navigationBarBackButtonHidden(hidesBack) }
+            .navigationDestination(for: ChatLink.self) { ChatDestination(projectID: $0.projectID).navigationBarBackButtonHidden(hidesBack) }
+    }
+}
+
+private struct ChatDestination: View {
+    @Environment(RemoteModel.self) private var model
+    let projectID: UUID
+
+    var body: some View {
+        if let project = model.state.projects.first(where: { $0.id == projectID }) { ChatView(project: project) }
     }
 }
 
