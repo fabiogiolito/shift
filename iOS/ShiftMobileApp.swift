@@ -18,11 +18,13 @@ struct ShiftMobileApp: App {
 
 struct RootView: View {
     @Environment(RemoteModel.self) private var model
-    @Environment(\.horizontalSizeClass) private var sizeClass
     /// The project whose tasks are listed. Nil on a narrow screen while the project list shows.
     @State private var projectID: UUID?
     /// The last project picked, for a wide screen to list when none is picked.
     @AppStorage("lastProject") private var lastProject = ""
+    /// What the task list has open in the detail column.
+    @State private var selection: DetailItem?
+    /// What was opened from inside it, such as a schedule's run or a plan's parent task.
     @State private var detailPath = NavigationPath()
     @State private var columns = NavigationSplitViewVisibility.doubleColumn
     @State private var compactColumn = NavigationSplitViewColumn.sidebar
@@ -35,14 +37,14 @@ struct RootView: View {
             guard parts.count == 2 else { continue }
             switch parts[0] {
             case "project": if let id = UUID(uuidString: parts[1]) { projectID = id; compactColumn = .content }
-            case "schedule": if let id = UUID(uuidString: parts[1]) { detailPath.append(ScheduleLink(id: id)) }
-            case "plan": if let id = UUID(uuidString: parts[1]) { detailPath.append(PlanLink(id: id)) }
-            case "task": if let id = Int(parts[1]) { detailPath.append(id) }
-            case "chat": if let id = UUID(uuidString: parts[1]) { detailPath.append(ChatLink(projectID: id)) }
+            case "schedule": if let id = UUID(uuidString: parts[1]) { selection = .schedule(id) }
+            case "plan": if let id = UUID(uuidString: parts[1]) { selection = .plan(id) }
+            case "task": if let id = Int(parts[1]) { if selection == nil { selection = .task(id) } else { detailPath.append(id) } }
+            case "chat": if let id = UUID(uuidString: parts[1]) { selection = .chat(id) }
             default: break
             }
         }
-        if !detailPath.isEmpty { compactColumn = .detail }
+        if selection != nil { compactColumn = .detail }
     }
     #endif
 
@@ -63,7 +65,7 @@ struct RootView: View {
                 .onChange(of: model.openedTask.flatMap(model.task)?.projectID, initial: true) { _, projectID in
                     guard let projectID, let taskID = model.openedTask else { return }
                     self.projectID = projectID
-                    detailPath = NavigationPath([taskID])
+                    selection = .task(taskID)
                     compactColumn = .detail
                     model.openedTask = nil
                 }
@@ -105,12 +107,12 @@ struct RootView: View {
             ProjectsView(selection: $projectID)
         } content: {
             if let project = currentProject {
-                TaskListView(projectID: project.id)
+                TaskListView(projectID: project.id, selection: $selection)
                     .id(project.id)
                     .toolbarTitleMenu {
                         Picker("Project", selection: Binding { project.id } set: {
                             projectID = $0
-                            detailPath = NavigationPath()
+                            selection = nil
                         }) {
                             ForEach(model.state.projects) { Text($0.name).tag($0.id) }
                         }
@@ -118,22 +120,30 @@ struct RootView: View {
             }
         } detail: {
             NavigationStack(path: $detailPath) {
-                EmptyState("No Task Selected", systemImage: "checklist", description: Text("Pick a task to see it here."))
-                    // What the task list opens sits right over this placeholder: nothing to go back to.
-                    .destinations(hidesBack: sizeClass == .regular && detailPath.count <= 1)
+                Group {
+                    switch selection {
+                    case .task(let id): TaskDetailView(taskID: id)
+                    case .chat(let id): ChatDestination(projectID: id)
+                    case .plan(let id): PlanDetailView(planID: id)
+                    case .schedule(let id): ScheduleDetailView(scheduleID: id)
+                    case nil: EmptyState("No Task Selected", systemImage: "checklist", description: Text("Pick a task to see it here."))
+                    }
+                }
+                .id(selection) // Fresh state for each item picked.
+                .navigationDestination(for: Int.self) { TaskDetailView(taskID: $0) }
             }
+            .onChange(of: selection) { detailPath = NavigationPath() }
         }
     }
 }
 
-private extension View {
-    /// Where a task, plan, schedule or chat link goes.
-    func destinations(hidesBack: Bool) -> some View {
-        navigationDestination(for: Int.self) { TaskDetailView(taskID: $0).navigationBarBackButtonHidden(hidesBack) }
-            .navigationDestination(for: ScheduleLink.self) { ScheduleDetailView(scheduleID: $0.id).navigationBarBackButtonHidden(hidesBack) }
-            .navigationDestination(for: PlanLink.self) { PlanDetailView(planID: $0.id).navigationBarBackButtonHidden(hidesBack) }
-            .navigationDestination(for: ChatLink.self) { ChatDestination(projectID: $0.projectID).navigationBarBackButtonHidden(hidesBack) }
-    }
+/// What a row in the task list opens in the detail column. The list selects it: links to it from anywhere else
+/// wouldn't reach the detail column.
+enum DetailItem: Hashable {
+    case task(Int)
+    case chat(UUID)
+    case plan(UUID)
+    case schedule(UUID)
 }
 
 private struct ChatDestination: View {

@@ -4,11 +4,6 @@ import SwiftUI
 // Plans on the phone, as on the Mac: read the document as the agent writes it, edit it, ask for changes, tag, delete,
 // and approve it into a task. Show in Finder stays on the Mac.
 
-/// What opens a plan's page in the navigation stack.
-struct PlanLink: Hashable {
-    let id: UUID
-}
-
 /// In a project's list, between its tasks and the scheduled ones.
 struct PlanRow: View {
     @Environment(RemoteModel.self) private var model
@@ -17,7 +12,7 @@ struct PlanRow: View {
     @State private var confirmingDelete = false
 
     var body: some View {
-        NavigationLink(value: PlanLink(id: plan.id)) {
+        NavigationLink(value: DetailItem.plan(plan.id)) {
             HStack(alignment: .firstLineCenter, spacing: 12) {
                 Group {
                     if model.planActivity(plan.id) != nil {

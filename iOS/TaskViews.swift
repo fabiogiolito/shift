@@ -71,6 +71,7 @@ struct ProjectsView: View {
 struct TaskListView: View {
     @Environment(RemoteModel.self) private var model
     let projectID: UUID
+    @Binding var selection: DetailItem?
     @State private var isCreating = false
     @State private var isOpeningSite = false
     @State private var isPulling = false
@@ -93,23 +94,27 @@ struct TaskListView: View {
         let allPlans = model.plans(in: projectID)
         let plans = allPlans.filter(shows)
         let tagNames: [String] = project?.tagNames ?? []
-        List {
-            if let project { Section { ChatRow(project: project) } }
-            if !active.isEmpty {
-                Section { ForEach(active) { TaskRow(task: $0) } }
-            }
-            // As on the Mac: plans, then schedules, between the tasks and the closed ones.
-            if !plans.isEmpty {
-                Section("Plans") { ForEach(plans) { PlanRow(plan: $0) } }
-            }
-            if !schedules.isEmpty {
-                Section("Scheduled") { ForEach(schedules) { ScheduleRow(schedule: $0) } }
-            }
-            if !closed.isEmpty {
-                Section("Closed") {
-                    ForEach(closed) { TaskRow(task: $0) }
+        List(selection: $selection) {
+            Group {
+                if let project { Section { ChatRow(project: project) } }
+                if !active.isEmpty {
+                    Section { ForEach(active) { TaskRow(task: $0) } }
+                }
+                // As on the Mac: plans, then schedules, between the tasks and the closed ones.
+                if !plans.isEmpty {
+                    Section("Plans") { ForEach(plans) { PlanRow(plan: $0) } }
+                }
+                if !schedules.isEmpty {
+                    Section("Scheduled") { ForEach(schedules) { ScheduleRow(schedule: $0) } }
+                }
+                if !closed.isEmpty {
+                    Section("Closed") {
+                        ForEach(closed) { TaskRow(task: $0) }
+                    }
                 }
             }
+            // Room around a row's content, so the selection's highlight doesn't hug it.
+            .listRowInsets(EdgeInsets(top: 16, leading: 20, bottom: 16, trailing: 16))
         }
         // Room between the large title and the first group.
         .contentMargins(.top, 16, for: .scrollContent)
@@ -235,7 +240,7 @@ private struct ChatRow: View {
     let project: Project
 
     var body: some View {
-        NavigationLink(value: ChatLink(projectID: project.id)) {
+        NavigationLink(value: DetailItem.chat(project.id)) {
             LabeledContent {
                 if model.state.chatApprovals[project.id] != nil {
                     Image(systemName: "hand.raised.fill").foregroundStyle(.blue).accessibilityLabel("Waiting for you")
@@ -247,11 +252,6 @@ private struct ChatRow: View {
             }
         }
     }
-}
-
-/// What opens a project's chat in the navigation stack (a bare UUID opens the project).
-struct ChatLink: Hashable {
-    let projectID: UUID
 }
 
 /// The project's one conversation with its agent. Not a task.
@@ -454,7 +454,7 @@ private struct TaskRow: View {
     @State private var text = ""
 
     var body: some View {
-        NavigationLink(value: task.id) {
+        NavigationLink(value: DetailItem.task(task.id)) {
             HStack(alignment: .firstLineCenter, spacing: 12) {
                 StatusIcon(status: task.status, size: 18, pullRequestOpen: model.state.pullRequests[task.id]?.state == .open,
                            mergedByPullRequest: task.mergedPullRequest != nil)
