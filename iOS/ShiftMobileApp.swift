@@ -18,6 +18,7 @@ struct ShiftMobileApp: App {
 
 struct RootView: View {
     @Environment(RemoteModel.self) private var model
+    @Environment(\.horizontalSizeClass) private var sizeClass
     /// The project whose tasks are listed. Nil on a narrow screen while the project list shows.
     @State private var projectID: UUID?
     /// The last project picked, for a wide screen to list when none is picked.
@@ -134,6 +135,10 @@ struct RootView: View {
             }
             .onChange(of: selection) { detailPath = NavigationPath() }
         }
+        // A narrow screen doesn't push the detail column for the task list's selection by itself: show it, and
+        // forget the selection on the way back, so the same row opens again.
+        .onChange(of: selection) { if selection != nil { compactColumn = .detail } }
+        .onChange(of: compactColumn) { if sizeClass == .compact, compactColumn != .detail { selection = nil } }
     }
 }
 
