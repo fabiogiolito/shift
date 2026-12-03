@@ -234,9 +234,7 @@ private struct ChatRow: View {
     let project: Project
 
     var body: some View {
-        NavigationLink {
-            ChatView(project: project)
-        } label: {
+        NavigationLink(value: ChatLink(projectID: project.id)) {
             LabeledContent {
                 if model.state.chatApprovals[project.id] != nil {
                     Image(systemName: "hand.raised.fill").foregroundStyle(.blue).accessibilityLabel("Waiting for you")
