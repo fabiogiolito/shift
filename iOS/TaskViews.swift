@@ -1900,7 +1900,13 @@ private struct HideSearchOnAppear: UIViewRepresentable {
         /// Tries again until the search field is laid out in the navigation bar.
         private func find(tries: Int) {
             guard tries > 0, !found else { return }
-            guard let bar = Self.searchBar(from: self), bar.frame.height > 0, let list = window.flatMap(Self.list) else {
+            // Under the title, above the list: iOS 26 otherwise moves it to the bottom toolbar in a split view's column.
+            if let item = Self.searchItem(from: self), item.preferredSearchBarPlacement != .stacked {
+                item.searchBarPlacementAllowsToolbarIntegration = false
+                item.preferredSearchBarPlacement = .stacked
+            }
+            guard let bar = Self.searchItem(from: self)?.searchController?.searchBar, bar.frame.height > 0,
+                  let list = window.flatMap(Self.list) else {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.find(tries: tries - 1) }
                 return
             }
@@ -1927,10 +1933,10 @@ private struct HideSearchOnAppear: UIViewRepresentable {
 
         @objc private func stop() { observation = nil }
 
-        private static func searchBar(from view: UIView) -> UISearchBar? {
+        private static func searchItem(from view: UIView) -> UINavigationItem? {
             var responder: UIResponder? = view
             while let current = responder {
-                if let bar = (current as? UIViewController)?.navigationItem.searchController?.searchBar { return bar }
+                if let item = (current as? UIViewController)?.navigationItem, item.searchController != nil { return item }
                 responder = current.next
             }
             return nil
