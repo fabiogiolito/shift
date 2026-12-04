@@ -485,5 +485,18 @@
 - "Update from main" is now "Merge in latest from base branch"]]></description>
       <enclosure url="https://github.com/fabiogiolito/shift/releases/download/v0.2.20/Shift-0.2.20.zip" sparkle:edSignature="UzsBvMeAXpIgJ4/iYrEiraIu0DIKLED9lDub3ltfw+ae1W5WXb1RqwqC1ILvNgxQBmU9I+5P8EA4KpM+P0c7AQ==" length="6239439" type="application/octet-stream"/>
     </item>
+    <item>
+      <title>0.2.21</title>
+      <pubDate>Fri, 04 Dec 2026 23:50:26 +0000</pubDate>
+      <sparkle:version>41</sparkle:version>
+      <sparkle:shortVersionString>0.2.21</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown"><![CDATA[- Tasks that hit a usage limit now pause instead of failing, and restart on their own when the limit resets
+- Messages you send to a paused task wait and go out when it restarts
+- Turn off "Restart task automatically" on a task to restart it yourself with Continue Task once the limit resets
+- Choose a preferred model in project settings, or use Last Used
+- Tag plans; their tags carry over to the task that implements them, and the tag filter now covers plans]]></description>
+      <enclosure url="https://github.com/fabiogiolito/shift/releases/download/v0.2.21/Shift-0.2.21.zip" sparkle:edSignature="XTF9ZaUd8NcK8OAilYeAmcMh5OE+crnJ18vApgFa+p24QPEPhA1n0HZmGTnDy9mvXloNkNGWJGnbZehoJPtRBw==" length="6297602" type="application/octet-stream"/>
+    </item>
   </channel>
 </rss>
