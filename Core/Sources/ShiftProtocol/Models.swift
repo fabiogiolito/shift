@@ -515,6 +515,9 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
     public var createdBy: TaskItem.ID?
     /// How many plans, tasks and schedules its agent created with `shiftctl`, over its lifetime (at most 10).
     public var createdCount: Int?
+    /// Turned off ("Restart task automatically") on a task paused by a usage limit: it waits for Continue after the reset.
+    /// Optional so state saved by earlier builds, and older phones, still decode.
+    public var staysPausedAfterLimit: Bool?
 
     public init(id: Int, projectID: Project.ID, title: String, status: TaskStatus = .working,
                 agent: AgentKind, branch: String, baseBranch: String? = nil, worktreePath: String, sessionID: String? = nil,
@@ -568,11 +571,26 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
     /// In place of the agent's own error, which tells you to run a command: Shift signs it in.
     public static func signedOutReason(_ agent: AgentKind) -> String { "Signed out of \(agent.displayName)" }
 
-    /// Blocked because the agent's subscription limit was reached ("You've hit your usage limit…").
+    /// Blocked because the agent's subscription limit was reached ("You've hit your 5-hour limit…"): paused until it resets.
+    public var isUsageLimited: Bool { status == .blocked && blockedReason.map(Self.isUsageLimit) == true }
+
+    /// The agent's wording for a reached subscription limit.
     // ponytail: matched on the agent's wording; an agent-written reason with these words also counts.
-    public var isUsageLimited: Bool {
-        status == .blocked && blockedReason?.range(of: "usage limit|hit your limit|limit reached",
-                                                   options: [.regularExpression, .caseInsensitive]) != nil
+    public static func isUsageLimit(_ text: String) -> Bool {
+        text.range(of: "usage limit|hit your [^.\n]{0,20}limit|limit reached", options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    /// The reset in the agent's own message, "… resets 2:30pm (Europe/Lisbon)": the first such time after `after`.
+    /// nil when the message has none, or gives a date ("resets Dec 8, 9am"), which this doesn't read.
+    public static func limitReset(in text: String, after: Date) -> Date? {
+        let pattern = try! Regex(#"resets (\d{1,2})(?::(\d{2}))?\s*(am|pm)(?:\s*\(([^)]+)\))?"#).ignoresCase()
+        guard let match = text.firstMatch(of: pattern) else { return nil }
+        let part = { (index: Int) in match.output[index].substring.map(String.init) }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = part(4).flatMap(TimeZone.init(identifier:)) ?? .current
+        let hour = Int(part(1)!)! % 12 + (part(3)!.lowercased() == "pm" ? 12 : 0)
+        return calendar.nextDate(after: after, matching: DateComponents(hour: hour, minute: part(2).flatMap { Int($0) } ?? 0),
+                                 matchingPolicy: .nextTime)
     }
 
     /// What a task is called until the agent or the user names it.

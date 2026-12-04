@@ -372,7 +372,7 @@ struct TaskRow: View {
             // The icon's leading edge lines up with the description below it.
             HStack(spacing: 6) {
                 StatusIcon(status: task.status, size: 14, pullRequestOpen: model.pullRequests[task.id]?.state == .open,
-                           mergedByPullRequest: task.mergedPullRequest != nil)
+                           mergedByPullRequest: task.mergedPullRequest != nil, paused: task.isUsageLimited)
                 Text(task.title).lineLimit(1)
                 Spacer()
                 if let schedule = task.scheduleID.flatMap(model.schedule) {

@@ -457,7 +457,7 @@ private struct TaskRow: View {
         NavigationLink(value: DetailItem.task(task.id)) {
             HStack(alignment: .firstLineCenter, spacing: 12) {
                 StatusIcon(status: task.status, size: 18, pullRequestOpen: model.state.pullRequests[task.id]?.state == .open,
-                           mergedByPullRequest: task.mergedPullRequest != nil)
+                           mergedByPullRequest: task.mergedPullRequest != nil, paused: task.isUsageLimited)
                     .alignmentGuide(.firstLineCenter) { $0[VerticalAlignment.center] }
                 VStack(alignment: .leading, spacing: 2) {
                     // A title can wrap: center on its first line, a little above the baseline.
@@ -727,17 +727,25 @@ private struct ResponsePanel: View {
     }
 
     private var options: [String] { task.options ?? [] }
-    private var placeholder: String { task.status == .blocked ? "Give instructions…" : "Answer…" }
+    private var placeholder: String {
+        task.isUsageLimited ? "Queue a message for when it resumes…" : task.status == .blocked ? "Give instructions…" : "Answer…"
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(task.isSignedOut ? TaskItem.signedOutReason(task.agent)
+                         : task.isUsageLimited ? "Paused until the limit resets"
                          : task.status == .blocked ? "Couldn't continue" : "The agent needs a decision")
                         .font(.subheadline).foregroundStyle(.secondary)
                     MarkdownText(text: task.isSignedOut ? "Sign in again on your Mac, and this task continues where it stopped."
                                  : task.question ?? task.blockedReason ?? "")
+                    if task.isUsageLimited {
+                        Text(task.staysPausedAfterLimit == true ? "Continue it once the limit resets."
+                             : "It restarts automatically when the limit resets.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
                 }
                 if task.isSignedOut {
                     // Nothing reaches a signed-out agent.
@@ -767,7 +775,7 @@ private struct ResponsePanel: View {
         .frame(height: maxHeight > 0 ? min(contentHeight, maxHeight) : contentHeight)
         .glassEffect(.regular, in: .rect(cornerRadius: 24))
         // Blue or red like the task's status icon: the task is waiting on this.
-        .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(task.status.color, lineWidth: 1.5))
+        .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(task.statusColor, lineWidth: 1.5))
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
     }
@@ -1827,6 +1835,7 @@ private struct SectionView: View {
             } label: {
                 Text(TranscriptStep.summary(steps)).font(.footnote).foregroundStyle(.secondary)
             }
+        case .error(_, let text) where TaskItem.isUsageLimit(text): Label(text, systemImage: "pause.circle.fill").foregroundStyle(.orange)
         case .error(_, let text): Label(text, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
         case .approval(_, let summary):
             Label { Text(.init("Asked to \(summary)")) } icon: { Image(systemName: "hand.raised.fill") }.foregroundStyle(.blue)

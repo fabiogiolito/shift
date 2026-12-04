@@ -231,13 +231,33 @@ public final class AppModel {
 
     /// Keeps the last known usage if it can't be read now (offline, rate limited).
     public func refreshUsage(_ kind: AgentKind) async {
-        if let usage = await services?.agents[kind]?.usage() { self.usage[kind] = usage }
+        guard let usage = await services?.agents[kind]?.usage() else { return }
+        self.usage[kind] = usage
+        if let resets = usage.limitResetsAt {
+            for task in tasks where task.isUsageLimited && task.agent == kind { limitResets[task.id] = resets }
+        }
     }
 
-    /// When a usage-limited task's limit resets, if its agent's usage says. May be in the past.
+    /// The last reset time read for each usage-limited task, kept after a reading says the limit is over.
+    private var limitResets: [TaskItem.ID: Date] = [:]
+
+    /// When a usage-limited task's limit resets: what its agent's usage says or said, or else the agent's message.
+    /// May be in the past. nil when nothing says when.
+    // ponytail: the last reading is kept in memory only; after a relaunch past the reset, only the message tells.
     public func limitResetsAt(taskID: TaskItem.ID) -> Date? {
         guard let task = task(taskID), task.isUsageLimited else { return nil }
-        return usage[task.agent]?.limitResetsAt
+        return usage[task.agent]?.limitResetsAt ?? limitResets[taskID]
+            ?? task.blockedReason.flatMap { TaskItem.limitReset(in: $0, after: task.prompts.last?.date ?? task.createdAt) }
+    }
+
+    /// Paused until a limit reset that's still to come: prompts sent now wait for it.
+    public func waitsForLimit(_ id: TaskItem.ID) -> Bool {
+        limitResetsAt(taskID: id).map { $0 > .now } == true
+    }
+
+    /// Whether the task restarts by itself when its usage limit resets (on unless turned off).
+    public func setRestartsAfterLimit(taskID: TaskItem.ID, _ restarts: Bool) {
+        update(taskID) { $0.staysPausedAfterLimit = restarts ? nil : true }
     }
 
     public enum ProjectSort: String, CaseIterable, Sendable { case manual, recent, alphabetical }
@@ -267,20 +287,16 @@ public final class AppModel {
         } + chatDates).max() ?? .distantPast
     }
 
-    /// Usage-limited tasks carry on by themselves once their limit resets.
-    public var continuesAfterLimit = UserDefaults.standard.bool(forKey: "continuesAfterLimit") {
-        didSet { UserDefaults.standard.set(continuesAfterLimit, forKey: "continuesAfterLimit") }
-    }
-
-    /// Continues the usage-limited tasks whose limit has reset, if `continuesAfterLimit`.
+    /// Continues the usage-limited tasks whose limit has reset (with the prompts queued meanwhile, if any).
+    /// Each at most once every 5 minutes, so a limit that is still reached doesn't retry in a loop.
     func continueLimitedTasks() async {
-        guard continuesAfterLimit else { return }
-        for task in tasks where task.isUsageLimited {
+        for task in tasks where task.isUsageLimited && task.staysPausedAfterLimit != true {
+            // Nothing says when (an agent's own reason that only mentions a limit): the user continues it.
             guard let resets = limitResetsAt(taskID: task.id), resets <= .now,
                   autoContinued[task.id].map({ $0.timeIntervalSinceNow < -300 }) ?? true else { continue }
             await refreshUsage(task.agent)
             // The reading was stale and the limit is still reached: wait for the new reset.
-            if let resets = limitResetsAt(taskID: task.id), resets > .now { continue }
+            if waitsForLimit(task.id) { continue }
             autoContinued[task.id] = .now
             resume(taskID: task.id)
         }
@@ -326,8 +342,8 @@ public final class AppModel {
         for task in tasks where task.status == .working || task.approvalRequest != nil {
             update(task.id) { Self.apply(Settled(status: .blocked, blockedReason: Self.interruptedReason), to: &$0) }
         }
-        // Prompts that never reached the agent before Shift quit were never sent.
-        tasks.map(\.id).forEach(dropPending)
+        // Prompts that never reached the agent before Shift quit were never sent; those queued for a limit reset still wait.
+        tasks.filter { !$0.isUsageLimited }.map(\.id).forEach(dropPending)
         // Saved before tasks had their own base: they keep the one they have been using.
         for task in tasks where task.baseBranch == nil {
             if let base = project(for: task)?.baseBranch { update(task.id) { $0.baseBranch = base } }
@@ -388,7 +404,7 @@ public final class AppModel {
     public func shutdown() async {
         guard let services else { return }
         remote?.stop()
-        tasks.map(\.id).forEach(dropPending)
+        tasks.filter { !$0.isUsageLimited }.map(\.id).forEach(dropPending)
         let running = runs.values.map(\.task)
         for id in runs.keys { runs[id]?.active = false }
         running.forEach { $0.cancel() }
@@ -702,6 +718,11 @@ public final class AppModel {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard services != nil, let task = task(taskID), !task.status.isClosed,
               !busy.contains(taskID), !text.isEmpty || !attachments.isEmpty else { return }
+        // Paused by a usage limit: queued, and sent when it resumes after the reset.
+        if waitsForLimit(taskID) && runs[taskID]?.active != true {
+            update(taskID) { $0.prompts.append(Prompt(text: text, isPending: true, attachments: attachments)) }
+            return
+        }
         guard runs[taskID]?.active == true else {
             let prompt = Prompt(text: text, attachments: attachments)
             update(taskID) { $0.prompts.append(prompt) }
@@ -857,6 +878,8 @@ public final class AppModel {
         guard services != nil, let task = task(taskID), task.canResume, !busy.contains(taskID),
               runs[taskID]?.active != true else { return }
         beginWorking(taskID)
+        // Prompts queued while paused by a usage limit go instead of "Continue the task." (the run takes them).
+        if task.prompts.contains(where: \.isPending) { return startRun(taskID, prompt: nil) }
         // After a sign-in failure the run answers the last prompt, which it sends again: listed under it.
         startRun(taskID, prompt: Self.resumePrompt(task),
                  promptIDs: task.isSignedOut ? task.prompts.last.map { [$0.id] } ?? [] : [])
@@ -2613,7 +2636,10 @@ public final class AppModel {
         }
         reportToChat(task, report)
         // For the countdown to the reset: the last reading is likely from before the limit was reached.
-        if self.task(id)?.isUsageLimited == true { Task { await refreshUsage(task.agent) } }
+        if self.task(id)?.isUsageLimited == true {
+            limitResets[id] = nil
+            Task { await refreshUsage(task.agent) }
+        }
         if task.scheduleID != nil { scheduledTaskSettled(id, settled.status, reason: settled.blockedReason, finishes: finishesRun) }
         let pushes = settled.status == .completed && project(for: task)?.pushTaskBranches == true
         if pushes || pullRequests[id] != nil {

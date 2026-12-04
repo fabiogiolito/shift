@@ -46,6 +46,8 @@ struct TurnView: View, Equatable {
         switch section {
         case .message(_, let text): MarkdownText(text: text)
         case .steps(_, let steps): StepsView(steps: steps, reader: reader)
+        case .error(_, let text) where TaskItem.isUsageLimit(text):
+            Label(text, systemImage: "pause.circle.fill").foregroundStyle(.orange).textSelection(.enabled)
         case .error(_, let text):
             Label(text, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).textSelection(.enabled)
         case .approval(_, let summary):
