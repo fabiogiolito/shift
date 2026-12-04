@@ -12,8 +12,8 @@ options:
 # Both apps ship the same version and build number. scripts/release.sh bumps them.
 settings:
   base:
-    MARKETING_VERSION: "0.2.21"
-    CURRENT_PROJECT_VERSION: "41"
+    MARKETING_VERSION: "0.2.22"
+    CURRENT_PROJECT_VERSION: "42"
 packages:
   ShiftCore:
     path: Core
