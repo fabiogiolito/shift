@@ -2132,21 +2132,40 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(model.task(id)!.isUsageLimited)
         await waitFor("the reset time") { self.model.limitResetsAt(taskID: id) != nil }
 
-        model.continuesAfterLimit = true
-        defer { model.continuesAfterLimit = false }
         await model.continueLimitedTasks()
         XCTAssertEqual(status(id), .blocked, "not before the reset")
+        model.sendPrompt(taskID: id, text: "Also this")
+        XCTAssertEqual(status(id), .blocked, "queued until the reset")
+        XCTAssertEqual(model.task(id)?.prompts.last?.isPending, true)
 
         agent.currentUsage = AgentUsage(windows: [.init(name: "5-hour", usedPercent: 0, resetsAt: .now + 18000)])
         await model.refreshUsage(.claudeCode)
-        XCTAssertNil(model.limitResetsAt(taskID: id))
+        XCTAssertNotNil(model.limitResetsAt(taskID: id), "the last reset read is kept")
         // The reading from before the reset still says used up, with a reset time now past.
         agent.currentUsage = AgentUsage(windows: [.init(name: "5-hour", usedPercent: 100, resetsAt: .now - 1)])
         await model.refreshUsage(.claudeCode)
         agent.currentUsage = AgentUsage(windows: [.init(name: "5-hour", usedPercent: 0, resetsAt: .now + 18000)])
+        model.setRestartsAfterLimit(taskID: id, false)
+        await model.continueLimitedTasks()
+        XCTAssertEqual(status(id), .blocked, "turned off: waits for Continue")
+        model.setRestartsAfterLimit(taskID: id, true)
         await model.continueLimitedTasks()
         await waitForStatus(id, .completed)
-        XCTAssertEqual(agent.requests.last?.prompt, "Continue the task.")
+        XCTAssertEqual(agent.requests.last?.prompt, "Also this", "the queued prompt instead of Continue")
+        XCTAssertEqual(model.task(id)?.prompts.last?.isPending, false)
+    }
+
+    func testUsageLimitMessage() {
+        XCTAssertTrue(TaskItem.isUsageLimit("You've hit your 5-hour limit · resets 2:30pm (Europe/Lisbon)"))
+        XCTAssertTrue(TaskItem.isUsageLimit("You've hit your usage limit."))
+        XCTAssertFalse(TaskItem.isUsageLimit("Tests failed."))
+        let lisbon = TimeZone(identifier: "Europe/Lisbon")!
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = lisbon
+        let morning = calendar.date(from: DateComponents(year: 2026, month: 12, day: 4, hour: 9))!
+        let reset = TaskItem.limitReset(in: "You've hit your 5-hour limit · resets 2:30pm (Europe/Lisbon)", after: morning)
+        XCTAssertEqual(reset, calendar.date(from: DateComponents(year: 2026, month: 12, day: 4, hour: 14, minute: 30)))
+        XCTAssertNil(TaskItem.limitReset(in: "You've hit your usage limit.", after: morning))
     }
 
     // MARK: Mergeability

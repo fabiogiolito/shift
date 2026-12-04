@@ -10,6 +10,8 @@ struct StatusIcon: View {
     var pullRequestOpen = false
     /// Merged through its pull request: the pull request icon, in the merged grey.
     var mergedByPullRequest = false
+    /// Blocked by a usage limit: paused until it resets, not failed.
+    var paused = false
 
     var body: some View {
         if let size {
@@ -26,6 +28,7 @@ struct StatusIcon: View {
             // The small spinner is 16pt; scale it into the square so it isn't bigger than the symbols.
             ProgressView().controlSize(.small).scaleEffect((size ?? 16) / 16)
         case .needsInput: Image(systemName: "questionmark.circle.fill").foregroundStyle(status.color)
+        case .blocked where paused: Image(systemName: "pause.circle.fill").foregroundStyle(.orange)
         case .blocked: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(status.color)
         case .completed where pullRequestOpen: pullRequestIcon
         case .merged where mergedByPullRequest: pullRequestIcon
@@ -38,6 +41,11 @@ struct StatusIcon: View {
     private var pullRequestIcon: some View {
         Image(systemName: PullRequest.symbol(filled: true)).foregroundStyle(status.color)
     }
+}
+
+extension TaskItem {
+    /// The status color, orange while paused by a usage limit.
+    var statusColor: Color { isUsageLimited ? .orange : status.color }
 }
 
 /// The task's number: a quick reference, not content.

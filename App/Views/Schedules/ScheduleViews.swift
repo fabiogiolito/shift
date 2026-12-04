@@ -163,7 +163,7 @@ struct ScheduleDetailView: View {
             Group {
                 if let task {
                     StatusIcon(status: task.status, size: 14, pullRequestOpen: model.pullRequests[task.id]?.state == .open,
-                               mergedByPullRequest: task.mergedPullRequest != nil)
+                               mergedByPullRequest: task.mergedPullRequest != nil, paused: task.isUsageLimited)
                 } else {
                     Image(systemName: run.outcome == .missed ? "exclamationmark.circle" : "xmark.circle")
                         .foregroundStyle(run.outcome == .missed ? .orange : .red)

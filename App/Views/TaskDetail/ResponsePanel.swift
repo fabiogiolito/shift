@@ -39,7 +39,7 @@ struct ResponsePanel: View {
                     message.frame(maxWidth: .infinity, alignment: .leading)
                     trailingActions
                 }
-                if let resetsAt = model.limitResetsAt(taskID: task.id) { limitReset(resetsAt) }
+                if task.isUsageLimited { limitReset }
                 // Nothing reaches a signed-out agent: Sign In is the way on.
                 if task.isSignedOut {
                 } else if hasChoices {
@@ -54,20 +54,22 @@ struct ResponsePanel: View {
         .scrollBounceBehavior(.basedOnSize)
         .frame(height: min(contentHeight, maxHeight))
         .glassEffect(.regular, in: .rect(cornerRadius: 20))
-        // Blue or red like the task's status icon: the task is waiting on this.
-        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(task.status.color, lineWidth: 1.5))
+        // Blue, red or orange like the task's status icon: the task is waiting on this.
+        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(task.statusColor, lineWidth: 1.5))
         .padding(12)
     }
 
     private var label: String {
         if task.approvalRequest != nil { "The agent wants to" }
         else if task.isSignedOut { "Signed out of \(task.agent.displayName)" }
+        else if task.isUsageLimited { "Paused until the limit resets" }
         else if task.status == .blocked { "Couldn't continue" }
         else { "The agent needs a decision" }
     }
 
     private var placeholder: String {
         if task.approvalRequest != nil { "Or tell the agent something else…" }
+        else if task.isUsageLimited { "Queue a message for when it resumes…" }
         else if task.status == .blocked { "Give instructions…" }
         else { "Answer…" }
     }
@@ -101,28 +103,44 @@ struct ResponsePanel: View {
             Button("Allow") { model.answerApproval(taskID: task.id, allow: true) }.buttonStyle(.glassProminent)
         } else if task.isSignedOut {
             Button("Sign In…") { setup.signInAgain(task.agent) }.buttonStyle(.glassProminent)
+        } else if task.isUsageLimited {
+            // Continue once the limit has reset; before that it would only hit the limit again.
         } else if task.canResume {
             Button("Continue") { model.resume(taskID: task.id) }.buttonStyle(.glassProminent)
         }
     }
 
-    /// Usage limit reached: a countdown to the reset, and whether to carry on by itself then.
-    private func limitReset(_ resetsAt: Date) -> some View {
-        HStack {
-            Label {
-                HStack(spacing: 4) {
-                    Text("Limit resets in")
-                    Text(timerInterval: Date.now...max(resetsAt, .now), countsDown: true).font(.body.monospaced())
+    private var restartsAutomatically: Bool { task.staysPausedAfterLimit != true }
+
+    /// Usage limit reached: a countdown to the reset, whether to restart by itself then, and Continue Task once it has
+    /// reset (or when nothing says when).
+    private var limitReset: some View {
+        // Re-read every few seconds: the reset passing changes the row.
+        TimelineView(.periodic(from: .now, by: 5)) { _ in
+            HStack {
+                Label {
+                    if let resetsAt = model.limitResetsAt(taskID: task.id), model.waitsForLimit(task.id) {
+                        HStack(spacing: 4) {
+                            Text(restartsAutomatically ? "Restarts automatically in" : "Limit resets in")
+                            Text(timerInterval: Date.now...max(resetsAt, .now), countsDown: true).font(.body.monospaced())
+                        }
+                    } else {
+                        Text(restartsAutomatically && model.limitResetsAt(taskID: task.id) != nil ? "Limit has reset, restarting…"
+                             : "Continue once the limit has reset")
+                    }
+                } icon: {
+                    Image(systemName: "pause.circle.fill")
                 }
-            } icon: {
-                Image(systemName: "hourglass")
+                .foregroundStyle(.secondary)
+                Spacer()
+                Toggle("Restart task automatically", isOn: Binding(
+                    get: { restartsAutomatically }, set: { model.setRestartsAfterLimit(taskID: task.id, $0) }))
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                if !model.waitsForLimit(task.id) && !(restartsAutomatically && model.limitResetsAt(taskID: task.id) != nil) {
+                    Button("Continue Task") { model.resume(taskID: task.id) }.buttonStyle(.glassProminent)
+                }
             }
-            .foregroundStyle(.secondary)
-            Spacer()
-            Toggle("Continue automatically when limit resets", isOn: Binding(
-                get: { model.continuesAfterLimit }, set: { model.continuesAfterLimit = $0 }))
-                .toggleStyle(.switch)
-                .controlSize(.small)
         }
     }
 
