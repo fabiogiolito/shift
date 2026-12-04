@@ -498,5 +498,16 @@
 - Tag plans; their tags carry over to the task that implements them, and the tag filter now covers plans]]></description>
       <enclosure url="https://github.com/fabiogiolito/shift/releases/download/v0.2.21/Shift-0.2.21.zip" sparkle:edSignature="XTF9ZaUd8NcK8OAilYeAmcMh5OE+crnJ18vApgFa+p24QPEPhA1n0HZmGTnDy9mvXloNkNGWJGnbZehoJPtRBw==" length="6297602" type="application/octet-stream"/>
     </item>
+    <item>
+      <title>0.2.22</title>
+      <pubDate>Fri, 04 Dec 2026 23:58:08 +0000</pubDate>
+      <sparkle:version>42</sparkle:version>
+      <sparkle:shortVersionString>0.2.22</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown"><![CDATA[I didn't write any release notes because there's nothing user-facing to put in them. Your commit list came through empty, so I checked the repo. The only commit since `v0.2.21` is `22c0cb7 Appcast: 0.2.21`, which is release tooling.
+
+The 2-bullet minimum would mean making changes up. Hold off releasing until something ships, or send me the commits you meant to include.]]></description>
+      <enclosure url="https://github.com/fabiogiolito/shift/releases/download/v0.2.22/Shift-0.2.22.zip" sparkle:edSignature="yD4c41AFU28OnHQVD1nBmqTT6LLCF3vpAje8OTWsSTfsc/fc32UPZQJAZH0P+YlutePFeioVCl87KtlmuoptDA==" length="6297610" type="application/octet-stream"/>
+    </item>
   </channel>
 </rss>
