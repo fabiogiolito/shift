@@ -145,6 +145,37 @@ struct ProjectSettingsView: View {
             }
 
             Section {
+                Picker("Preferred model", selection: Binding(
+                    get: { current.usesLastModel ? nil : ModelChoice(agent: current.defaultAgent, model: current.defaultModel) },
+                    set: { choice in
+                        project.wrappedValue.usesLastModel = choice == nil
+                        if let choice {
+                            project.wrappedValue.defaultAgent = choice.agent
+                            project.wrappedValue.defaultModel = choice.model
+                        }
+                    })) {
+                    Text("Last Used").tag(ModelChoice?.none)
+                    ForEach(AgentKind.allCases.filter { model.installedAgents[$0] != nil || $0 == current.defaultAgent }) { agent in
+                        let options = model.models[agent] ?? []
+                        Section(agent.displayName) {
+                            Text("Default model").tag(ModelChoice?.some(ModelChoice(agent: agent, model: "")))
+                            ForEach(options) { Text($0.name).tag(ModelChoice?.some(ModelChoice(agent: agent, model: $0.id))) }
+                            // A saved model the agent no longer lists stays selectable.
+                            if agent == current.defaultAgent, !current.defaultModel.isEmpty,
+                               !options.contains(where: { $0.id == current.defaultModel }) {
+                                Text(current.defaultModel).tag(ModelChoice?.some(ModelChoice(agent: agent, model: current.defaultModel)))
+                            }
+                        }
+                    }
+                }
+            } footer: {
+                Text(current.usesLastModel ? "New tasks and plans use the model you picked last."
+                     : "New tasks and plans use this model.")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            Section {
                 Picker("Project type", selection: Binding(
                     get: { current.type },
                     set: { type in
@@ -276,3 +307,10 @@ private extension PlanStorage {
         }
     }
 }
+
+/// An agent and one of its models; "" is the agent's own default.
+private struct ModelChoice: Hashable {
+    let agent: AgentKind
+    let model: String
+}
+

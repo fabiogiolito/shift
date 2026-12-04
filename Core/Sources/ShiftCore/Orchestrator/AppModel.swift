@@ -1343,11 +1343,22 @@ public final class AppModel {
             $0.sessionID = nil
             $0.model = project(for: task)?.models[agent]
         }
+        rememberModel(taskID)
     }
 
-    /// The model for the task's next prompt; nil is the agent's own default. The project's stays as it is.
+    /// The model for the task's next prompt; nil is the agent's own default. The project's stays as it is,
+    /// unless its preferred model is the last used.
     public func setModel(taskID: TaskItem.ID, to model: String?) {
         update(taskID) { $0.model = model }
+        rememberModel(taskID)
+    }
+
+    /// With "Last Used", the task's agent and model become the project's, for new tasks and plans.
+    private func rememberModel(_ taskID: TaskItem.ID) {
+        guard let task = task(taskID), var project = project(for: task), project.usesLastModel else { return }
+        project.defaultAgent = task.agent
+        project.models[task.agent] = task.model
+        updateProject(project)
     }
 
     /// The permissions for the task's next prompt. The project's stay as they are.

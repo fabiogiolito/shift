@@ -518,6 +518,19 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.project(project.id)?.permissions, .manual, "The project's own are left as they are")
     }
 
+    func testLastUsedModelCarriesToNewTasks() async {
+        let id = await createCompletedTask()
+        model.setModel(taskID: id, to: "sonnet")
+        XCTAssertNil(model.project(project.id)?.models[project.defaultAgent], "A fixed preference stays as it is")
+
+        project.usesLastModel = true
+        model.updateProject(project)
+        model.setModel(taskID: id, to: "fable")
+        XCTAssertEqual(model.project(project.id)?.models[project.defaultAgent], "fable")
+        let next = await createCompletedTask()
+        XCTAssertEqual(model.task(next)?.model, "fable")
+    }
+
     func testSavedTaskWithoutItsOwnPermissionsTakesTheProjects() async {
         project.permissions = .auto
         await relaunch(with: savedTask(2001, status: .completed))

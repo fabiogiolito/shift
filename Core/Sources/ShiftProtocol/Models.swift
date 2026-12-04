@@ -258,6 +258,9 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
     public var permissions: AgentPermissions
     /// The model each agent runs, by `AgentModel.id`. No entry: the agent's own default.
     public var models: [AgentKind: String]
+    /// Preferred model "Last Used": picking an agent or model for a task makes it `defaultAgent` and its `models` entry,
+    /// so new tasks and plans start on it. Off: they stay as chosen.
+    public var usesLastModel = false
     /// Push each task's branch to the remote when the task completes.
     public var pushTaskBranches: Bool
     /// Keep screenshots of what each prompt changes. Shift takes them of a page; an app's agent takes its own.
@@ -332,6 +335,7 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         serversOff = try values.decodeIfPresent(Bool.self, forKey: .serversOff) ?? false
         tagColors = try values.decodeIfPresent([String: TagColor].self, forKey: .tagColors) ?? [:]
         autoTags = try values.decodeIfPresent(Bool.self, forKey: .autoTags) ?? false
+        usesLastModel = try values.decodeIfPresent(Bool.self, forKey: .usesLastModel) ?? false
         planStorage = try values.decodeIfPresent(PlanStorage.self, forKey: .planStorage) ?? .shift
         plansFolder = try values.decodeIfPresent(String.self, forKey: .plansFolder) ?? "plans"
         type = try values.decodeIfPresent(ProjectType.self, forKey: .type)
