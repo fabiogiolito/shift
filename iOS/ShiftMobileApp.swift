@@ -100,21 +100,26 @@ struct RootView: View {
             ?? projects.first
     }
 
+    /// The project picked from the projects list or the title menu. Another project closes what's open, which isn't in it.
+    private var pickedProject: Binding<UUID?> {
+        Binding { projectID } set: {
+            if $0 != nil, $0 != currentProject?.id { selection = nil }
+            projectID = $0
+        }
+    }
+
     /// Projects, their tasks, and a task. A narrow screen (an iPhone, a folded iPhone Duo) stacks them; a wide one
     /// (an unfolded iPhone Duo, an iPad) shows the tasks beside the task, with the projects one tap away.
     /// The system moves between the two as the device folds, rotates or resizes, keeping what's open.
     private var split: some View {
         NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $compactColumn) {
-            ProjectsView(selection: $projectID)
+            ProjectsView(selection: pickedProject)
         } content: {
             if let project = currentProject {
                 TaskListView(projectID: project.id, selection: $selection)
                     .id(project.id)
                     .toolbarTitleMenu {
-                        Picker("Project", selection: Binding { project.id } set: {
-                            projectID = $0
-                            selection = nil
-                        }) {
+                        Picker("Project", selection: Binding { project.id } set: { pickedProject.wrappedValue = $0 }) {
                             ForEach(model.state.projects) { Text($0.name).tag($0.id) }
                         }
                     }
