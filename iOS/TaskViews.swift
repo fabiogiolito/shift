@@ -87,8 +87,11 @@ struct TaskListView: View {
     var body: some View {
         let all = model.tasks(in: projectID).sorted { $0.id > $1.id }
         let tasks = all.filter(shows)
-        let active = tasks.filter { !$0.status.isClosed }
-        let closed = tasks.filter(\.status.isClosed).sorted { ($0.mergedAt ?? .distantPast) > ($1.mergedAt ?? .distantPast) }
+        // The Mac's sections, in its order: Review, Tasks, Plans, Scheduled, Recently Closed (its last ten).
+        let review = tasks.filter { $0.status == .completed || $0.status == .conflict }
+        let running = tasks.filter { [.working, .needsInput, .blocked].contains($0.status) }
+        let closed = Array(tasks.filter(\.status.isClosed)
+            .sorted { ($0.mergedAt ?? .distantPast) > ($1.mergedAt ?? .distantPast) }.prefix(10))
         let project = model.state.projects.first { $0.id == projectID }
         let schedules = model.schedules(in: projectID)
         let allPlans = model.plans(in: projectID)
@@ -97,10 +100,12 @@ struct TaskListView: View {
         List(selection: $selection) {
             Group {
                 if let project { Section { ChatRow(project: project) } }
-                if !active.isEmpty {
-                    Section { ForEach(active) { TaskRow(task: $0) } }
+                if !review.isEmpty {
+                    Section("Review") { ForEach(review) { TaskRow(task: $0) } }
                 }
-                // As on the Mac: plans, then schedules, between the tasks and the closed ones.
+                if !running.isEmpty {
+                    Section("Tasks") { ForEach(running) { TaskRow(task: $0) } }
+                }
                 if !plans.isEmpty {
                     Section("Plans") { ForEach(plans) { PlanRow(plan: $0) } }
                 }
@@ -108,7 +113,7 @@ struct TaskListView: View {
                     Section("Scheduled") { ForEach(schedules) { ScheduleRow(schedule: $0) } }
                 }
                 if !closed.isEmpty {
-                    Section("Closed") {
+                    Section("Recently Closed") {
                         ForEach(closed) { TaskRow(task: $0) }
                     }
                 }
