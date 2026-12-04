@@ -1,6 +1,5 @@
 import AVFoundation
 import PhotosUI
-import SafariServices
 import ShiftProtocol
 import SwiftUI
 
@@ -77,7 +76,7 @@ struct TaskListView: View {
     @State private var isPulling = false
     /// Files a pull of the base conflicted in, while the user picks what to do.
     @State private var pullConflicts: [String] = []
-    @State private var site: URL?
+    @Environment(\.openURL) private var openURL
     @State private var search = ""
     /// Lowercased tag names to show tasks with; empty shows every task.
     @State private var tagFilter: Set<String> = []
@@ -179,9 +178,6 @@ struct TaskListView: View {
         } message: {
             Text("Conflicting files:\n\(pullConflicts.joined(separator: "\n"))\n\nNothing was changed. A new task's agent can merge the remote's \(project?.baseBranch ?? "") and resolve it, then you merge that task.")
         }
-        .sheet(isPresented: Binding(get: { site != nil }, set: { if !$0 { site = nil } })) {
-            if let site { SafariView(url: site).ignoresSafeArea() }
-        }
         .navigationDestination(isPresented: $isCreating) { NewTaskView(projectID: projectID) }
     }
 
@@ -233,7 +229,7 @@ struct TaskListView: View {
     private func openSite() {
         isOpeningSite = true
         Task {
-            site = await model.baseURL(projectID: projectID)
+            if let url = await model.baseURL(projectID: projectID) { openURL(url) }
             isOpeningSite = false
         }
     }
@@ -451,7 +447,6 @@ private struct TaskRow: View {
     let task: TaskItem
     @Environment(RemoteModel.self) private var model
     @Environment(\.openURL) private var openURL
-    @State private var previewURL: URL?
     @State private var log: TaskLog?
     @State private var renaming = false
     @State private var addingTag = false
@@ -475,9 +470,6 @@ private struct TaskRow: View {
             }
         }
         .contextMenu { if model.link == .online { menu } }
-        .sheet(isPresented: Binding(get: { previewURL != nil }, set: { if !$0 { previewURL = nil } })) {
-            if let previewURL { SafariView(url: previewURL).ignoresSafeArea() }
-        }
         .sheet(item: $log) { LogSheet(log: $0, taskID: task.id) }
         .alert("Rename Task", isPresented: $renaming) {
             TextField("Name", text: $text)
@@ -508,7 +500,7 @@ private struct TaskRow: View {
             }
         }
         if model.canPreview(task) {
-            Button("Preview", systemImage: "safari") { Task { previewURL = await model.startPreview(taskID: task.id) } }
+            Button("Preview", systemImage: "safari") { Task { if let url = await model.startPreview(taskID: task.id) { openURL(url) } } }
         }
         if task.status == .working || task.approvalRequest != nil {
             Button("Stop", systemImage: "stop.fill") { Task { await model.stop(taskID: task.id) } }
@@ -599,7 +591,6 @@ struct TaskDetailView: View {
     @Environment(\.openURL) private var openURL
     let taskID: Int
     @State private var stream: LogStream?
-    @State private var previewURL: URL?
     @State private var startingPreview = false
     @State private var changes: DiffSummary?
     @State private var openPrompt: Prompt?
@@ -627,7 +618,7 @@ struct TaskDetailView: View {
                                 Button("Preview", systemImage: "safari") {
                                     startingPreview = true
                                     Task {
-                                        previewURL = await model.startPreview(taskID: taskID)
+                                        if let url = await model.startPreview(taskID: taskID) { openURL(url) }
                                         startingPreview = false
                                     }
                                 }
@@ -659,9 +650,6 @@ struct TaskDetailView: View {
                 if task.status == .working || task.approvalRequest != nil {
                     Button("Stop", systemImage: "stop.fill") { Task { await model.stop(taskID: taskID) } }
                 }
-            }
-            .sheet(isPresented: Binding(get: { previewURL != nil }, set: { if !$0 { previewURL = nil } })) {
-                if let previewURL { SafariView(url: previewURL).ignoresSafeArea() }
             }
             .sheet(item: $openPrompt) { prompt in
                 PromptResponseView(prompt: prompt, turns: responses[prompt.id] ?? [], task: task)
@@ -1862,11 +1850,6 @@ private struct StepRow: View {
     }
 }
 
-private struct SafariView: UIViewControllerRepresentable {
-    let url: URL
-    func makeUIViewController(context: Context) -> SFSafariViewController { SFSafariViewController(url: url) }
-    func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
-}
 
 extension VerticalAlignment {
     /// The middle of a row's first line of text, for an icon beside a title and subtitle.
