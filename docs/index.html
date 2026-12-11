@@ -61,7 +61,7 @@ nav div { display: flex; align-items: center; gap: .25rem; }
 nav .gh { display: none; color: var(--muted); border-color: transparent; }
 nav .gh:hover { color: var(--fg); }
 
-/* The story: the Mac app, rebuilt in HTML, pinned while each screen of scrolling plays one beat */
+/* The story: the Mac app, rebuilt in HTML, tilted in by scrolling, then played like a video */
 .story { position: relative; height: calc(var(--n) * 100vh); }
 .pin { position: sticky; top: 0; display: flex; flex-direction: column; height: 100vh; height: 100svh; padding-top: 6.5rem; overflow: hidden; text-align: center; }
 .heads { position: relative; z-index: 2; display: grid; padding-inline: max(1.5rem, 8vw); translate: 0 calc((1 - var(--t, 0)) * var(--hy, 0px) + var(--t, 0) * var(--bal, 0px)); }
@@ -277,28 +277,24 @@ h1 .l { display: inline-block; animation: letter-rise .7s var(--ease) calc(var(-
 .tap.on { opacity: 1; }
 .tap.down { scale: .8; }
 
-/* Step controls: replay this step, previous, next */
-.ctrl { position: absolute; z-index: 4; right: max(1.5rem, 4vw); bottom: 14vh; display: flex; flex-direction: column; align-items: center; gap: 12px;
-  opacity: 0; translate: 12px 0; pointer-events: none; transition: opacity .4s, translate .6s var(--ease); }
-.ctrl.on { opacity: 1; translate: 0 0; pointer-events: auto; }
-.ctrl .grp { display: flex; flex-direction: column; overflow: hidden; border-radius: 16px; }
-.ctrl button { display: grid; place-items: center; width: 48px; height: 48px; border: 0; border-radius: 16px; background: rgba(44, 44, 46, .72); color: var(--fg); cursor: pointer;
-  -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1), 0 10px 30px rgba(0, 0, 0, .4); transition: background .2s, transform .2s var(--ease); }
-.ctrl .grp button { border-radius: 0; box-shadow: none; }
-.ctrl .grp { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1), 0 10px 30px rgba(0, 0, 0, .4); }
-.ctrl .grp button + button { border-top: 1px solid rgba(255, 255, 255, .08); }
-.ctrl button:hover { background: rgba(72, 72, 74, .85); }
-.ctrl button:active { transform: scale(.94); }
-.ctrl button:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
-.ctrl button:disabled { color: #48484a; cursor: default; }
-.ctrl button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-/* Replay is secondary: dimmer than the arrows */
-.ctrl #replay { background: rgba(28, 28, 30, .6); color: #6e6e73; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); }
-.ctrl #replay:hover { background: rgba(44, 44, 46, .8); color: #aeaeb2; }
-.ctrl #next.flash { background: rgba(120, 120, 125, .9); transition: background .3s; }
-.ctrl #replay.spin svg { animation: spin-back .6s var(--ease); }
-@keyframes spin-back { to { rotate: -360deg; } }
-.dots { display: none; }
+/* Player: play/pause and a timeline to scrub, notched at each step */
+.ctrl { position: absolute; z-index: 4; left: 50%; bottom: 3vh; display: flex; align-items: center; gap: 10px; width: min(30rem, calc(100% - 3rem)); padding: 6px 18px 6px 6px; border-radius: 99px;
+  background: rgba(44, 44, 46, .72); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1), 0 10px 30px rgba(0, 0, 0, .4);
+  opacity: 0; translate: -50% 12px; pointer-events: none; transition: opacity .4s, translate .6s var(--ease); }
+.ctrl.on { opacity: 1; translate: -50% 0; pointer-events: auto; }
+.ctrl button { display: grid; place-items: center; flex-shrink: 0; width: 36px; height: 36px; border: 0; border-radius: 50%; background: transparent; color: var(--fg); cursor: pointer; transition: background .2s, transform .2s var(--ease); }
+.ctrl button:hover { background: rgba(255, 255, 255, .1); }
+.ctrl button:active { transform: scale(.92); }
+.ctrl :focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+.ctrl button svg { width: 16px; height: 16px; fill: currentColor; }
+.ctrl .pause, .ctrl.playing .play { display: none; }
+.ctrl.playing .pause { display: block; }
+#seek { flex: 1; min-width: 0; height: 24px; margin: 0; background: transparent; cursor: pointer; -webkit-appearance: none; appearance: none; }
+#seek::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--marks), linear-gradient(var(--fg), var(--fg)) 0 / calc(var(--p, 0) * 100%) 100% no-repeat, #636366; }
+#seek::-moz-range-track { height: 4px; border-radius: 2px; background: var(--marks), linear-gradient(var(--fg), var(--fg)) 0 / calc(var(--p, 0) * 100%) 100% no-repeat, #636366; }
+#seek::-webkit-slider-thumb { width: 12px; height: 12px; margin-top: -4px; border-radius: 50%; background: var(--fg); -webkit-appearance: none; transition: scale .2s var(--ease); }
+#seek::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 50%; background: var(--fg); }
+#seek:active::-webkit-slider-thumb { scale: 1.3; }
 @media (max-width: 639px) {
   .scene { margin-bottom: 60px; }
   /* The phone step: a larger phone, centered, over the window blurred and dimmed */
@@ -307,24 +303,14 @@ h1 .l { display: inline-block; animation: letter-rise .7s var(--ease) calc(var(-
   .scene:has(.rphone.on) .mac { filter: blur(5px) brightness(.55); }
   /* The checkmark step looks at the task list, so the notification drops in above it */
   .notif { right: auto; left: 230px; }
-  .ctrl { right: 12px; bottom: 12px; flex-direction: row; gap: 8px; }
-  .ctrl .grp { flex-direction: row; }
-  .ctrl .grp button + button { border-top: 0; border-left: 1px solid rgba(255, 255, 255, .08); }
-  .ctrl button { width: 40px; height: 40px; border-radius: 13px; }
-  .ctrl .grp { border-radius: 13px; }
-  /* Captions sit left-aligned in the bottom-left corner, below the window, over the step dots */
+  .ctrl { bottom: 14px; width: calc(100% - 2rem); }
+  /* Captions sit left-aligned in the bottom-left corner, below the window, above the player */
   .heads { display: contents; }
   .head { z-index: 2; padding-inline: 1.5rem; }
   .head[data-i="0"] { translate: 0 calc((1 - var(--t, 0)) * var(--hy, 0px) - var(--t, 0) * 160px); }
   .head:not([data-i="0"]) { position: absolute; inset: auto 0 76px; margin-top: 0; text-align: left; }
   .head:not([data-i="0"]) h3, .head:not([data-i="0"]) p { max-width: 22rem; margin-inline: 0; text-wrap: pretty; }
   .scene { margin-bottom: 0; }
-  .ctrl { left: 1.5rem; }
-  /* One dot per step; the current one is a bar that fills as its animation plays */
-  .dots { display: flex; gap: 6px; margin-right: auto; }
-  .dots i { position: relative; width: 6px; height: 6px; overflow: hidden; border-radius: 3px; background: #48484a; transition: width .5s var(--ease); }
-  .dots i.on { width: 28px; }
-  .dots i::after { content: ""; position: absolute; inset: 0; background: var(--fg); transform-origin: 0 50%; transform: scaleX(var(--p, 0)); transition: transform var(--d, 0s) linear; }
 }
 
 /* Full-screen sections */
@@ -455,7 +441,7 @@ body > footer a:hover { color: var(--fg); }
 </header>
 
 <main>
-  <section class="story" id="story" style="--n:11">
+  <section class="story" id="story" style="--n:3">
     <div class="pin">
       <div class="gitcmds" aria-hidden="true">
         <span class="gitcmd" style="--dx:-220px;--dy:-160px;--r:-6deg;top:38%;left:2%"><b>$</b> git worktree add ../wt-101</span>
@@ -484,12 +470,8 @@ body > footer a:hover { color: var(--fg); }
         <div class="head" data-i="9"><h3>Schedule recurring tasks</h3><p>Each run starts on time as its own task, even while you sleep.</p></div>
       </div>
       <div class="ctrl" id="ctrl">
-        <div class="dots" id="dots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-        <button id="replay" type="button" aria-label="Replay this step" title="Replay"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></button>
-        <div class="grp">
-          <button id="prev" type="button" aria-label="Previous step" title="Previous"><svg viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg></button>
-          <button id="next" type="button" aria-label="Next step" title="Next"><svg viewBox="0 0 24 24"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg></button>
-        </div>
+        <button id="play" type="button" aria-label="Pause"><svg class="play" viewBox="0 0 24 24"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5Z"/></svg><svg class="pause" viewBox="0 0 24 24"><rect x="5" y="4" width="5" height="16" rx="1.5"/><rect x="14" y="4" width="5" height="16" rx="1.5"/></svg></button>
+        <input id="seek" type="range" min="0" value="0" step="any" aria-label="Timeline">
       </div>
       <div class="scene" id="scene" aria-hidden="true">
         <div class="mac" id="mac">
@@ -903,15 +885,33 @@ function renderAll() {
   $("asksend").classList.remove("go")
 }
 
-// ---------- Choreography ----------
-let shown = 0, target = 0, running = false, speed = 1, cancel = false
+// ---------- Choreography: one timeline, played like a video ----------
+// Each beat is a script of waits. A wait resolves once the clock reaches it, so pausing holds it and seeking ahead fast-forwards it
+// ponytail: DUR hand-measured; a beat that outruns its slot snaps to its end state when the next one starts
+const DUR = [0, 3940, 4730, 4120, 4120, 4040, 6670, 2560, 6340, 6030], HOLD = 2500
+const START = [0, 0]
+for (let k = 1; k < 9; k++) START[k + 1] = START[k] + DUR[k] + HOLD
+const TOTAL = START[9] + DUR[9] + HOLD
 const ABORT = Symbol()
-const wait = (ms) => new Promise((r) => setTimeout(r, ms / speed)).then(() => { if (cancel || target <= shown) throw ABORT })
+let clock = 0, beat = null, waiters = []
+function wait(ms) {
+  const b = beat
+  b.vt += ms
+  return new Promise((res, rej) => { waiters.push({ b, res, rej }); flush() })
+}
+function flush() {
+  waiters = waiters.filter(({ b, res, rej }) => {
+    if (b !== beat) return rej(ABORT), false
+    if (clock - START[b.k] >= b.vt) return res(), false
+    return true
+  })
+}
 const cursor = $("cursor")
 // Moves the pointer over an element of the window, in the window's own coordinates
 async function point(el, fx = .5, fy = .55) {
   const w = win.getBoundingClientRect(), r = el.getBoundingClientRect(), k = scale()
-  cursor.style.transitionDuration = `${.75 / speed}s`
+  // Fast-forwarding past the move: jump there
+  cursor.style.transitionDuration = clock - START[beat.k] >= beat.vt + 850 ? "0s" : ".75s"
   cursor.classList.add("on")
   cursor.style.transform = `translate(${(r.left - w.left + r.width * fx) / k}px, ${(r.top - w.top + r.height * fy) / k}px)`
   await wait(850)
@@ -1020,7 +1020,7 @@ const BEATS = [
     // The others land too: two finish, one stops to ask
     for (const [i, st] of AFTER) { await wait(900); S.tasks[i][1] = st; renderRows(); renderProjects() }
   },
-  // 6. Open the preview and stay there until the next scroll
+  // 6. Open the preview and try it
   async () => {
     S.notif = false; $("notif").classList.remove("on")
     await point($("server"), .45); await click($("server"))
@@ -1080,45 +1080,60 @@ const BEATS = [
   },
 ]
 
-async function run() {
-  if (running) return
-  running = true
-  while (shown !== target) {
-    const next = shown + 1
-    if (reduced || target < shown || target - shown > 2) { S = stateAfter(target); renderAll(); shown = target; aim(FOCUS[target]); fill(300, true); break }
-    speed = target > next ? 2.5 : 1
-    aim(FOCUS[next])
-    if (next === target) fill(DUR[next])
-    try { await BEATS[next](); shown = next }
-    catch (e) { if (e !== ABORT) throw e; S = stateAfter(target); renderAll(); shown = target; aim(FOCUS[target]) }
-    if (shown === target) fill(300, true)
-  }
-  speed = 1
-  running = false
-  if (shown === target && target > 0) idle()
+// Starts beat k: carries on from the last one if it finished, otherwise from the state the beat starts in
+function show(k, fresh) {
+  const prev = beat, b = beat = { k, vt: 0 }
+  flush()
+  if (fresh || !prev || prev.k !== k - 1 || !prev.done) { S = stateAfter(k - 1); renderAll() }
+  aim(FOCUS[k]); setHeads()
+  BEATS[k]().then(() => (b.done = true), (e) => { if (e !== ABORT) throw e })
 }
-// Step dots: the current step's bar fills over its animation's length, measured at normal speed
-// ponytail: hand-measured; re-measure if a beat's waits change much
-const DUR = [0, 3940, 4730, 4120, 4120, 4040, 6670, 2560, 6340, 6030], dots = [...$("dots").children]
-// done: finish from wherever the bar is, instead of starting over
-function fill(ms, done) {
-  const d = dots[target - 1]
-  if (!d) return
-  if (done) { d.style.setProperty("--p", getComputedStyle(d, "::after").transform.split(/[(,]/)[1] ?? 1); void d.offsetWidth }
-  else { d.style.setProperty("--d", "0s"); d.style.setProperty("--p", 0); void d.offsetWidth }
-  d.style.setProperty("--d", `${ms}ms`); d.style.setProperty("--p", 1)
+function seek(t) {
+  t = Math.min(TOTAL, Math.max(0, t))
+  let k = 9
+  while (k > 1 && START[k] > t) k--
+  const back = t < clock
+  clock = t
+  if (!beat || beat.k !== k || back) show(k, back)
+  else flush()
+  seekEl.value = t; seekEl.style.setProperty("--p", (t / TOTAL).toFixed(4))
 }
-// When a step's animation ends, highlight the down arrow; with no click or scroll for 5s, go on by itself
-let idleTimer = 0
-function idle() {
-  clearTimeout(idleTimer)
-  $("next").classList.add("flash")
-  idleTimer = setTimeout(() => go(1), 5000)
-}
-function stopIdle() { clearTimeout(idleTimer); $("next").classList.remove("flash") }
-for (const e of ["wheel", "touchstart", "keydown", "pointerdown"]) addEventListener(e, stopIdle, { passive: true })
 
-// ---------- Scroll: tilt in, then one beat per screen ----------
+// ---------- Player: autoplays while the story is on screen, until paused ----------
+const seekEl = $("seek"), playEl = $("play")
+let playing = false, paused = matchMedia("(prefers-reduced-motion: reduce)").matches, inView = false, scrubbing = false, raf = 0, last = 0
+seekEl.max = TOTAL
+seekEl.style.setProperty("--marks", START.slice(2).map((t) => { const x = (t / TOTAL * 100).toFixed(2); return `linear-gradient(90deg, transparent calc(${x}% - 1.5px), #2c2c2e 0 calc(${x}% + 1.5px), transparent 0)` }).join())
+function tick(now) {
+  if (!playing) return
+  seek(clock + Math.min(100, now - last)); last = now
+  if (clock >= TOTAL) { paused = true; update() } else raf = requestAnimationFrame(tick)
+}
+function update() {
+  const p = !paused && inView && !scrubbing
+  if (p && !playing) { last = performance.now(); cancelAnimationFrame(raf); raf = requestAnimationFrame(tick) }
+  playing = p
+  $("ctrl").classList.toggle("playing", !paused)
+  playEl.setAttribute("aria-label", paused ? "Play" : "Pause")
+}
+playEl.addEventListener("click", () => {
+  paused = !paused
+  if (!paused && clock >= TOTAL) seek(0)
+  update()
+})
+seekEl.addEventListener("input", () => seek(+seekEl.value))
+seekEl.addEventListener("pointerdown", () => { scrubbing = true; update() })
+addEventListener("pointerup", () => { if (scrubbing) { scrubbing = false; update() } })
+// Arrow keys jump between steps
+seekEl.addEventListener("keydown", (e) => {
+  const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]
+  if (!d) return
+  e.preventDefault()
+  const k = beat?.k ?? 1, into = clock - START[k]
+  seek(d > 0 ? (k < 9 ? START[k + 1] : TOTAL) : START[Math.max(1, into > 1500 ? k : k - 1)])
+})
+
+// ---------- Scroll: tilts the window in, then the player takes over ----------
 const story = $("story"), scene = $("scene"), mac = $("mac"), tags = $("tags"), heads = [...document.querySelectorAll(".head")]
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches
 function layout() {
@@ -1148,42 +1163,26 @@ function layout() {
   aim(fx)
   onScroll()
 }
+let scrollP = 0
+function setHeads() {
+  const on = scrollP < .9 ? 0 : beat?.k ?? 1
+  heads.forEach((h, i) => h.classList.toggle("on", i === on))
+}
 function onScroll() {
-  const p = -story.getBoundingClientRect().top / innerHeight
+  const p = scrollP = -story.getBoundingClientRect().top / innerHeight
   scene.parentElement.style.setProperty("--t", reduced ? 1 : Math.min(1, Math.max(0, p)).toFixed(3))
-  const beat = Math.min(9, Math.max(0, Math.floor(p + .1)))
-  heads.forEach((h, i) => h.classList.toggle("on", i === beat))
-  // Leaving the last step, the window eases back to the screen's width as the story scrolls away
-  mac.style.setProperty("--out", Math.min(1, Math.max(0, (p - 9.3) / .7)).toFixed(3))
+  setHeads()
+  // As the story scrolls away, the window eases back to the screen's width
+  mac.style.setProperty("--out", Math.min(1, Math.max(0, (p - 1.3) / .7)).toFixed(3))
   // Phones: the tag pills pan up through their card as it crosses the screen
   const tv = tags.parentElement, r = tv.getBoundingClientRect(), over = tags.offsetHeight - tv.clientHeight
   if (over > 0) tags.style.setProperty("--ty", `${(tv.clientHeight / 3 - Math.min(1, Math.max(0, (innerHeight - r.top) / (innerHeight + r.height))) * (over + tv.clientHeight * 2 / 3)).toFixed(1)}px`)
-  // Gone just before the story lets go and the next section scrolls in
-  $("ctrl").classList.toggle("on", beat > 0 && p < 9.75)
-  if (beat !== target) {
-    stopIdle(); target = beat
-    dots.forEach((d, i) => { d.classList.toggle("on", i === beat - 1); d.style.setProperty("--d", "0s"); d.style.setProperty("--p", 0) })
-    run()
-  }
+  // The player shows and plays once the window is upright, and pauses once it is mostly off screen
+  $("ctrl").classList.toggle("on", p >= .9)
+  inView = p >= .9 && p < 2.6
+  update()
 }
 
-// Step controls
-async function replay() {
-  if (target < 1) return
-  const r = $("replay"); r.classList.remove("spin"); void r.offsetWidth; r.classList.add("spin")
-  cancel = true
-  while (running) await new Promise((res) => setTimeout(res, 30))
-  cancel = false
-  S = stateAfter(target - 1); renderAll(); shown = target - 1; run()
-}
-// Each step starts just after its own screen of scrolling begins; past the last one is the next section
-function go(d) {
-  const top = story.getBoundingClientRect().top + scrollY, k = target + d
-  scrollTo({ top: k > 9 ? top + story.offsetHeight - innerHeight + innerHeight : top + Math.max(0, k) * innerHeight + (k > 0 ? innerHeight * .05 : 0), behavior: reduced ? "auto" : "smooth" })
-}
-$("replay").addEventListener("click", replay)
-$("prev").addEventListener("click", () => go(-1))
-$("next").addEventListener("click", () => go(1))
 S = stateAfter(0)
 addEventListener("scroll", onScroll, { passive: true })
 addEventListener("resize", layout)
