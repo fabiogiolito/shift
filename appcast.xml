@@ -509,5 +509,20 @@
 The 2-bullet minimum would mean making changes up. Hold off releasing until something ships, or send me the commits you meant to include.]]></description>
       <enclosure url="https://github.com/fabiogiolito/shift/releases/download/v0.2.22/Shift-0.2.22.zip" sparkle:edSignature="yD4c41AFU28OnHQVD1nBmqTT6LLCF3vpAje8OTWsSTfsc/fc32UPZQJAZH0P+YlutePFeioVCl87KtlmuoptDA==" length="6297610" type="application/octet-stream"/>
     </item>
+    <item>
+      <title>0.2.23</title>
+      <pubDate>Sat, 12 Dec 2026 18:39:23 +0000</pubDate>
+      <sparkle:version>43</sparkle:version>
+      <sparkle:shortVersionString>0.2.23</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown"><![CDATA[- Pair this Mac with your other Macs and see their projects next to your own
+- Connect your other Macs in one click from Settings > Computers, which lists every Mac on your Tailscale network
+- Connection errors now say what went wrong
+- The project chat now says when a task it follows is merged
+- The chat follows a streaming reply only while you're scrolled to the bottom
+- Settings > Devices warns you when Tailscale isn't installed
+- Text in empty states wraps more evenly]]></description>
+      <enclosure url="https://github.com/fabiogiolito/shift/releases/download/v0.2.23/Shift-0.2.23.zip" sparkle:edSignature="h7NCuFFH3R97pIVYaNFBOD/fPC9SlQRh1UZxMgqJ7I3mE/Hsrr2dJ+mFm9+rwtSrGsykWrhBRLkcx4t8RhITAA==" length="6496253" type="application/octet-stream"/>
+    </item>
   </channel>
 </rss>
