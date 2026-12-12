@@ -202,7 +202,8 @@ private struct LinkBanner: View {
     @Environment(RemoteModel.self) private var model
 
     var body: some View {
-        switch model.link {
+        // Before anything arrived, the projects screen itself says what's going on.
+        switch model.hasState ? model.link : .online {
         case .online: EmptyView()
         case .connecting: banner("Connecting to your Mac…", "antenna.radiowaves.left.and.right")
         case .offline: banner("Mac offline. Reconnecting…", "wifi.slash")
