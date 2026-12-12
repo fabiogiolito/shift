@@ -29,7 +29,7 @@ Releasing, signing and the Sparkle key: `docs/RELEASING.md`.
 
 A simulator build talks to its own Mac build, with no pairing: `scripts/build.sh` launches it with `SIMCTL_CHILD_SHIFT_SERVER=http://127.0.0.1:<port>?token=<token>`, read in Debug builds as `SHIFT_SERVER`. An iOS Simulator build target gets the same variable from `AppModel`. The port and token are the files `remote-port` and `remote-dev-token` in that Mac build's `SHIFT_HOME`. The token only works straight over loopback.
 
-Two local Mac builds pair with each other over loopback, without Tailscale: launch one with `SHIFT_HOME=<a>` and `SHIFT_ADD_PEER=http://127.0.0.1:<b's remote-port>?token=<b's remote-dev-token>` (Debug only), the other with `SHIFT_HOME=<b>`.
+Two local Mac builds pair with each other over loopback, without Tailscale: launch one with `SHIFT_HOME=<a>` and `SHIFT_ADD_PEER=http://127.0.0.1:<b's remote-port>?token=<b's remote-dev-token>` (Debug only), the other with `SHIFT_HOME=<b>`. Across real Macs, Settings > Computers lists the owner's other Macs from `tailscale status` and connects with one click: it asks Shift there on its fixed discovery port (`RemoteServer.discoveryPort`, 47823, Debug 47824), which shows an Allow alert. A pasted link for another Shift on the same Mac is rewritten to loopback.
 
 Debug builds add a demo project on launch (`DemoProject`, in that build's `SHIFT_HOME`): a Next.js "Hello World" with four tasks: one making the background blue, one making the text red, one with a sample open pull request, and one merged through a pull request, for testing the servers on main and on tasks, and their previews, and pull request states, on Mac and iOS. It starts over when it's removed or all its tasks are merged. `SHIFT_PREVIEW` builds skip it.
 

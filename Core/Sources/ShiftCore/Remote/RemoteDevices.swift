@@ -88,11 +88,23 @@ final class RemoteAuth: @unchecked Sendable {
            !local.isEmpty, Self.hash(local) == hash {
             return .local
         }
+        // Straight over loopback: another Shift on this Mac, which can't reach its own tailnet address.
+        let straight = login == nil && headers["x-forwarded-for"] == nil
         return lock.withLock {
-            guard let owner, let login, login.caseInsensitiveCompare(owner) == .orderedSame,
-                  let device = stored.first(where: { $0.tokenHash == hash }) else { return nil }
+            guard straight || isOwner(login), let device = stored.first(where: { $0.tokenHash == hash }) else { return nil }
             return .device(device.id)
         }
+    }
+
+    /// Whether the request came over the tailnet from one of the owner's own devices (no token needed: what it may ask
+    /// for, someone at this Mac allows first).
+    func isOwner(headers: [String: String]) -> Bool {
+        lock.withLock { isOwner(headers["tailscale-user-login"]) }
+    }
+
+    private func isOwner(_ login: String?) -> Bool {
+        guard let owner, let login else { return false }
+        return login.caseInsensitiveCompare(owner) == .orderedSame
     }
 
     private func save() {

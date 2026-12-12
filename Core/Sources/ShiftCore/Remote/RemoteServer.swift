@@ -28,6 +28,13 @@ public final class RemoteServer {
     @ObservationIgnored private var pumps: [RemoteConnection: [AgentLog: Task<Void, Never>]] = [:]
     @ObservationIgnored let keepAwake = KeepAwake()
     @ObservationIgnored private var tailnetShared = false
+    /// Where the owner's other Macs find Shift on this one to ask to pair (`RemoteListener.pairRequestPath`), whatever
+    /// `tailnetPort` is. Debug builds use their own.
+    #if DEBUG
+    public static let discoveryPort = 47824
+    #else
+    public static let discoveryPort = 47823
+    #endif
     /// Which Mac this is (`RemoteListener.machineID`).
     public var machineID: UUID { listener.machineID }
 
@@ -46,14 +53,18 @@ public final class RemoteServer {
         port = await listener.start(.init(
             opened: { [weak self] connection in input.yield { self?.opened(connection) } },
             received: { [weak self] connection, data in input.yield { self?.received(data, from: connection) } },
-            closed: { [weak self] connection in input.yield { self?.closed(connection) } }))
+            closed: { [weak self] connection in input.yield { self?.closed(connection) } },
+            pairRequest: { [weak self] name, reply in input.yield { self?.askToPair(name, reply: reply) } }))
         tailnetPort = port == nil ? nil : listener.tailnetPort
         observe()
-        guard !devices.isEmpty else { return }
+        guard port != nil, model?.services?.tailscale != nil else { return }
         // Tailscale may not be up yet at login.
         Task { [weak self] in
-            while let self, !self.devices.isEmpty {
-                if await self.shareOnTailnet() != nil { return }
+            while let self {
+                if await self.shareForDiscovery() {
+                    if self.devices.isEmpty { return }
+                    if await self.shareOnTailnet() != nil { return }
+                }
                 try? await Task.sleep(for: .seconds(60))
             }
         }
@@ -94,6 +105,38 @@ public final class RemoteServer {
         if devices.isEmpty, tailnetShared, let tailnetPort {
             tailnetShared = false
             Task { await model?.stopSharingOnTailnet(port: tailnetPort) }
+        }
+    }
+
+    /// Lets the owner's other Macs find this one and ask to pair. Only the owner gets an answer, and only once allowed here.
+    private func shareForDiscovery() async -> Bool {
+        guard let port, let shared = await model?.shareOnTailnet(port: Self.discoveryPort, local: port) else { return false }
+        listener.auth.setOwner(shared.owner)
+        return true
+    }
+
+    /// Asks here whether the Mac may pair. One at a time; unanswered in a minute, it's a no.
+    private func askToPair(_ name: String, reply: @escaping @Sendable (URL?) -> Void) {
+        guard let model, model.pairRequest == nil else { return reply(nil) }
+        let request = MacPairRequest(name: name) { [weak self, weak model] allowed in
+            model?.pairRequest = nil
+            guard allowed, let self else { return reply(nil) }
+            Task {
+                do {
+                    let (device, pairing) = try await self.pair()
+                    self.listener.auth.seen(device.id, name: name)
+                    self.devices = self.listener.auth.devices
+                    reply(pairing.link)
+                } catch {
+                    model?.lastError = error.localizedDescription
+                    reply(nil)
+                }
+            }
+        }
+        model.pairRequest = request
+        Task { [weak model] in
+            try? await Task.sleep(for: .seconds(60))
+            if model?.pairRequest?.id == request.id { request.answer(false) }
         }
     }
 

@@ -209,9 +209,15 @@ final class RemoteAuthTests: XCTestCase {
         XCTAssertNil(auth.caller(headers: headers(token: nil, login: "me@example.com")))
         XCTAssertNil(auth.caller(headers: headers(token: "wrong", login: "me@example.com")))
         XCTAssertNil(auth.caller(headers: headers(token: token, login: "someone@else.com")), "Another person on the tailnet")
-        XCTAssertNil(auth.caller(headers: headers(token: token)), "A tagged device, or a local process")
+        XCTAssertNil(auth.caller(headers: headers(token: token, forwarded: true)), "A tagged device")
         auth.setOwner(nil)
         XCTAssertNil(auth.caller(headers: headers(token: token, login: "me@example.com")), "The owner isn't known yet")
+        XCTAssertEqual(auth.caller(headers: headers(token: token)), .device(device.id), "Another Shift on this Mac, over loopback")
+        XCTAssertFalse(auth.isOwner(headers: headers(token: nil, login: "me@example.com")))
+        auth.setOwner("me@example.com")
+        XCTAssertTrue(auth.isOwner(headers: headers(token: nil, login: "ME@example.com")))
+        XCTAssertFalse(auth.isOwner(headers: headers(token: nil, login: "them@example.com")))
+        XCTAssertFalse(auth.isOwner(headers: headers(token: nil)))
     }
 
     func testRevokedDeviceIsRefusedEvenAfterRestart() {
@@ -613,6 +619,26 @@ final class RemoteServerTests: XCTestCase {
         XCTAssertEqual(refused, 401)
         let saved = (try? FileManager.default.contentsOfDirectory(atPath: temp.appendingPathComponent("attachments").path)) ?? []
         XCTAssertEqual(saved, [])
+    }
+
+    func testAnotherOfTheOwnersMacsAsksToPairAndIsAnsweredHere() async throws {
+        listener.auth.setOwner("me@example.com")
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)\(RemoteListener.pairRequestPath)")!)
+        request.httpMethod = "POST"
+        request.httpBody = Wire.encode(RemoteListener.PairRequest(name: "Studio"))
+        let stranger = try await status(request)
+        XCTAssertEqual(stranger, 401, "Not over the tailnet from the owner")
+        XCTAssertNil(model.pairRequest)
+
+        request.setValue("me@example.com", forHTTPHeaderField: "Tailscale-User-Login")
+        request.setValue("100.1.1.1", forHTTPHeaderField: "X-Forwarded-For")
+        async let answered = status(request)
+        await waitUntil("the question") { self.model.pairRequest?.name == "Studio" }
+        model.answerPairRequest(allow: false)
+        let declined = try await answered
+        XCTAssertEqual(declined, 403)
+        XCTAssertNil(model.pairRequest)
+        XCTAssertEqual(listener.auth.devices, [])
     }
 
     func testPairedDeviceThroughTheTailnetAndRevoked() async throws {

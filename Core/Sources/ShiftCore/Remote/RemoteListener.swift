@@ -14,7 +14,15 @@ public final class RemoteListener: @unchecked Sendable {
         var opened: @Sendable (RemoteConnection) -> Void
         var received: @Sendable (RemoteConnection, Data) -> Void
         var closed: @Sendable (RemoteConnection) -> Void
+        /// Another of the owner's Macs asks to pair, named so: the link to give it, nil if it wasn't allowed.
+        var pairRequest: @Sendable (_ name: String, _ reply: @escaping @Sendable (URL?) -> Void) -> Void = { $1(nil) }
     }
+
+    /// Where another of the owner's Macs asks to pair (`PairRequest`), without a token: someone at this Mac allows it.
+    static let pairRequestPath = "/pair-request"
+
+    struct PairRequest: Codable { var name: String }
+    struct PairReply: Codable { var link: URL }
 
     let auth: RemoteAuth
     private let home: URL
@@ -160,6 +168,17 @@ public final class RemoteListener: @unchecked Sendable {
             guard end.lowerBound <= Self.maxHeaders,
                   let head = Self.parseHead(String(decoding: received[..<end.lowerBound], as: UTF8.self)) else {
                 return Self.respond(connection, status: "400 Bad Request")
+            }
+            if head.method == "POST", head.path == Self.pairRequestPath {
+                guard self.auth.isOwner(headers: head.headers) else { return Self.respond(connection, status: "401 Unauthorized") }
+                let length = min(head.headers["content-length"].flatMap(Int.init) ?? 0, 4096)
+                return self.readBody(connection, Data(received[end.upperBound...]), length: length) { body in
+                    let name = (try? JSONDecoder().decode(PairRequest.self, from: body))?.name ?? ""
+                    handlers.pairRequest(name.isEmpty ? "A Mac" : String(name.prefix(100))) { link in
+                        guard let link else { return Self.respond(connection, status: "403 Forbidden") }
+                        Self.respond(connection, status: "200 OK", body: Wire.encode(PairReply(link: link)))
+                    }
+                }
             }
             guard let caller = self.auth.caller(headers: head.headers) else {
                 return Self.respond(connection, status: "401 Unauthorized")

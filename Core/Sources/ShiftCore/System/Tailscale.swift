@@ -34,6 +34,45 @@ public struct Tailscale: Sendable {
         return user["LoginName"] as? String
     }
 
+    /// One of the owner's other Macs on the tailnet.
+    public struct Machine: Equatable, Sendable {
+        /// What Tailscale calls it, e.g. "studio".
+        public var name: String
+        /// e.g. "studio.tail1234.ts.net".
+        public var host: String
+        public var online: Bool
+    }
+
+    /// This Mac's tailnet host name and the same owner's other Macs. nil when Tailscale isn't running.
+    public func macs() async -> (me: String, others: [Machine])? {
+        guard let status = await run(["status", "--json"]),
+              let json = try? JSONSerialization.jsonObject(with: Data(status.utf8)) as? [String: Any],
+              json["BackendState"] as? String == "Running", let me = json["Self"] as? [String: Any],
+              let host = (me["DNSName"] as? String)?.trimmingCharacters(in: CharacterSet(charactersIn: ".")), !host.isEmpty
+        else { return nil }
+        let owner = me["UserID"] as? NSNumber
+        let peers = (json["Peer"] as? [String: Any] ?? [:]).values.compactMap { $0 as? [String: Any] }
+        let macs = peers.compactMap { peer -> Machine? in
+            guard peer["OS"] as? String == "macOS", peer["UserID"] as? NSNumber == owner,
+                  let dns = (peer["DNSName"] as? String)?.trimmingCharacters(in: CharacterSet(charactersIn: ".")), !dns.isEmpty
+            else { return nil }
+            return Machine(name: peer["HostName"] as? String ?? dns, host: dns, online: peer["Online"] as? Bool ?? false)
+        }
+        return (host, macs.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending })
+    }
+
+    /// The local port this Mac serves on the tailnet at `port`, nil if it doesn't. A Mac can't reach its own tailnet
+    /// address, so another app on it is reached there instead.
+    public func localPort(servedAt port: Int) async -> Int? {
+        guard let status = await run(["serve", "status", "--json"]),
+              let json = try? JSONSerialization.jsonObject(with: Data(status.utf8)) as? [String: Any],
+              let web = json["Web"] as? [String: Any],
+              let site = web.first(where: { $0.key.hasSuffix(":\(port)") })?.value as? [String: Any],
+              let proxy = ((site["Handlers"] as? [String: Any])?["/"] as? [String: Any])?["Proxy"] as? String
+        else { return nil }
+        return URLComponents(string: proxy)?.port
+    }
+
     public func unserve(port: Int) async {
         _ = await run(["serve", "--https=\(port)", "off"])
     }

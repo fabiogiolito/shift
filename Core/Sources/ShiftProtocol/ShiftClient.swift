@@ -21,6 +21,8 @@ public final class ShiftClient {
     /// From the Mac's hello. Nil until then, and from a Mac before Wire 3.
     public private(set) var machine: UUID?
     public private(set) var name: String?
+    /// Why it last couldn't connect, as the system said it.
+    public private(set) var failure: String?
 
     /// A task from this Mac changed: its status before (nil: new), and the task now.
     @ObservationIgnored public var onTaskChanged: ((TaskStatus?, TaskItem) -> Void)?
@@ -106,6 +108,7 @@ public final class ShiftClient {
             } catch {
                 guard self.socket === socket else { return heard } // Replaced by a newer one, or disconnected.
                 link = (socket.response as? HTTPURLResponse)?.statusCode == 401 ? .refused : .offline
+                if !heard { failure = error.localizedDescription }
                 return heard
             }
         }

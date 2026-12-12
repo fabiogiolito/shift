@@ -92,6 +92,8 @@ public final class AppModel {
     var remote: RemoteServer?
     /// Other Macs this one is paired with, whose projects it shows beside its own (Peers.swift).
     public internal(set) var peers: [ShiftClient] = []
+    /// Another of the owner's Macs asking to pair, waiting for an answer here (Peers.swift).
+    public internal(set) var pairRequest: MacPairRequest?
     var store: StateStoring? { services?.store }
 
     /// One agent run (setup + turns) for a task. A run may only write to its task while it is

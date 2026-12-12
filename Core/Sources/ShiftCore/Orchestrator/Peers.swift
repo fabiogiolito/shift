@@ -6,20 +6,69 @@ import Security
 // relayed: `projects`, `tasks` and the rest stay this Mac's own, which is all its `RemoteServer` publishes and saves.
 // Other Macs' task IDs are negative here (`TaskIDMap`).
 
+/// Another of the owner's Macs asking to pair with this one (`RemoteServer.discoveryPort`).
+public struct MacPairRequest: Identifiable {
+    public let id = UUID()
+    public let name: String
+    /// Allow or not. Answered once; unanswered in a minute, it's a no.
+    public let answer: @MainActor (Bool) -> Void
+}
+
 extension AppModel {
     public enum PeerError: LocalizedError {
-        case notALink, thisMac, alreadyAdded(String), unreachable, refused
+        case notALink, thisMac, alreadyAdded(String), refused, noTailscale, declined(String)
+        case notOnTailnet(String), offline(String), unreachable(String, because: String?)
 
         public var errorDescription: String? {
             switch self {
             case .notALink: "That isn't a pairing link from Shift. On the other Mac, open Settings > Devices > Pair iPhone or Mac, and copy its link."
             case .thisMac: "That link is for this Mac."
             case .alreadyAdded(let name): "\(name) is already added."
-            case .unreachable: "Couldn't reach that Mac. Check that Shift is open on it, and that both Macs are on Tailscale."
             case .refused: "That Mac refused the link. Pair again for a new one."
+            case .noTailscale: "Macs reach each other over Tailscale. Start Tailscale on this Mac and try again."
+            case .declined(let name): "\(name) didn't allow it. Try again, and choose Allow on \(name)."
+            case .notOnTailnet(let host): "\(host) isn't on this Mac's tailnet. Sign in to Tailscale with the same account on both Macs."
+            case .offline(let name): "Tailscale says \(name) is offline. Wake it, check Tailscale is running on it, and try again."
+            case .unreachable(let name, let because):
+                "Shift on \(name) didn't answer. Check that it's open and up to date there." + (because.map { " (\($0))" } ?? "")
             }
         }
     }
+
+    // MARK: Finding
+
+    /// The owner's other Macs on the tailnet that aren't added yet. nil without Tailscale.
+    public func otherMacs() async -> [Tailscale.Machine]? {
+        guard let macs = await services?.tailscale?.macs() else { return nil }
+        let added = Set(peers.compactMap(\.pairing.server.host))
+        return macs.others.filter { !added.contains($0.host) }
+    }
+
+    /// Asks Shift on the Mac to pair; once someone there allows it, adds it. Throws why not.
+    public func connect(to mac: Tailscale.Machine) async throws {
+        guard mac.online else { throw PeerError.offline(mac.name) }
+        var request = URLRequest(url: URL(string: "https://\(mac.host):\(RemoteServer.discoveryPort)\(RemoteListener.pairRequestPath)")!,
+                                 timeoutInterval: 75)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Wire.encode(RemoteListener.PairRequest(name: Host.current().localizedName ?? "A Mac"))
+        let data: Data, response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: request)
+        } catch {
+            throw PeerError.unreachable(mac.name, because: error.localizedDescription)
+        }
+        switch (response as? HTTPURLResponse)?.statusCode {
+        case 200:
+            guard let reply = Wire.decode(RemoteListener.PairReply.self, from: data) else { throw PeerError.unreachable(mac.name, because: nil) }
+            try await addPeer(link: reply.link)
+        case 403: throw PeerError.declined(mac.name)
+        default: throw PeerError.unreachable(mac.name, because: nil) // An older Shift, or another server on the port.
+        }
+    }
+
+    /// Answers another Mac asking to pair with this one.
+    public func answerPairRequest(allow: Bool) { pairRequest?.answer(allow) }
 
     // MARK: Pairing
 
@@ -62,13 +111,29 @@ extension AppModel {
         // Two local builds over loopback: `http://127.0.0.1:<port>?token=<token>`, from the other's SHIFT_HOME.
         if pairing == nil { pairing = Pairing(shiftServer: link.absoluteString) }
         #endif
-        guard let pairing else { throw PeerError.notALink }
+        guard var pairing else { throw PeerError.notALink }
+        let host = pairing.server.host ?? ""
+        if pairing.server.scheme == "https", let tailscale = services?.tailscale {
+            guard let macs = await tailscale.macs() else { throw PeerError.noTailscale }
+            if host == macs.me {
+                // Another Shift on this Mac (another build, another SHIFT_HOME): a Mac can't reach its own tailnet address.
+                // ponytail: saved with today's loopback port, which Shift keeps across launches unless it's taken.
+                guard let port = pairing.server.port, let local = await tailscale.localPort(servedAt: port) else {
+                    throw PeerError.unreachable("this Mac", because: nil)
+                }
+                pairing = Pairing(server: URL(string: "http://127.0.0.1:\(local)")!, token: pairing.token)
+            } else if let mac = macs.others.first(where: { $0.host == host }) {
+                guard mac.online else { throw PeerError.offline(mac.name) }
+            } else if host.hasSuffix(".ts.net") {
+                throw PeerError.notOnTailnet(host)
+            }
+        }
         let peer = ShiftClient(pairing: pairing, device: Host.current().localizedName ?? "Mac")
         peer.connect()
         for _ in 0..<150 where !peer.hasState && peer.link != .refused { try? await Task.sleep(for: .milliseconds(100)) }
         peer.disconnect()
         guard peer.link != .refused else { throw PeerError.refused }
-        guard peer.hasState else { throw PeerError.unreachable }
+        guard peer.hasState else { throw PeerError.unreachable(host.components(separatedBy: ".").first ?? host, because: peer.failure) }
         if let machine = peer.machine {
             if machine == remote?.machineID { throw PeerError.thisMac }
             if let other = peers.first(where: { $0.machine == machine }) {

@@ -137,6 +137,16 @@ struct ContentView: View {
         } message: {
             Text(model.lastError ?? "")
         }
+        .alert("Allow “\(model.pairRequest?.name ?? "")” to Use Shift on This Mac?",
+               isPresented: Binding(get: { model.pairRequest != nil }, set: { _ in })) {
+            Button("Allow") { model.answerPairRequest(allow: true) }
+            Button("Don't Allow", role: .cancel) { model.answerPairRequest(allow: false) }
+        } message: {
+            Text("It will see this Mac's projects and can run tasks on it. Revoke it any time in Settings > Devices.")
+        }
+        .onChange(of: model.pairRequest?.id) { _, id in
+            if id != nil { NSApp.requestUserAttention(.criticalRequest) }
+        }
         .alert("Can't Find “\(missingProject?.name ?? "")”", isPresented: Binding(get: { missingProject != nil },
                                                                   set: { if !$0 { missingProject = nil } }),
                presenting: missingProject) { project in
