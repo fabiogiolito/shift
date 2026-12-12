@@ -90,6 +90,10 @@ public final class AppModel {
     let services: Services?
     /// What a paired phone goes through. nil without `Services.remote`.
     var remote: RemoteServer?
+    /// Other Macs this one is paired with, whose projects it shows beside its own (Peers.swift).
+    public internal(set) var peers: [ShiftClient] = []
+    /// Another of the owner's Macs asking to pair, waiting for an answer here (Peers.swift).
+    public internal(set) var pairRequest: MacPairRequest?
     var store: StateStoring? { services?.store }
 
     /// One agent run (setup + turns) for a task. A run may only write to its task while it is
@@ -207,16 +211,19 @@ public final class AppModel {
 
     // MARK: Queries
 
+    /// This Mac's or another's (Peers.swift).
     public func tasks(in projectID: Project.ID) -> [TaskItem] {
-        tasks.filter { $0.projectID == projectID }
+        peerTasks(in: projectID) ?? tasks.filter { $0.projectID == projectID }
     }
 
+    /// This Mac's, or another's for a negative ID.
     public func task(_ id: TaskItem.ID) -> TaskItem? {
-        tasks.first { $0.id == id }
+        id < 0 ? peers.lazy.compactMap { $0.task(id) }.first : tasks.first { $0.id == id }
     }
 
+    /// This Mac's or another's.
     public func project(_ id: Project.ID) -> Project? {
-        projects.first { $0.id == id }
+        projects.first { $0.id == id } ?? peer(forProject: id)?.state.projects.first { $0.id == id }
     }
 
     /// The project as the task sees it: see `Project.forTask`.
@@ -226,7 +233,7 @@ public final class AppModel {
 
     /// Number of tasks waiting on the user (needs input, blocked, conflict, completed). Drives the Dock badge.
     public var attentionCount: Int {
-        tasks.filter { $0.status.needsAttention || $0.status == .completed }.count
+        (tasks + peers.flatMap(\.state.tasks)).filter { $0.status.needsAttention || $0.status == .completed }.count
     }
 
     /// Keeps the last known usage if it can't be read now (offline, rate limited).
@@ -268,8 +275,13 @@ public final class AppModel {
         didSet { UserDefaults.standard.set(projectSort.rawValue, forKey: "projectSort") }
     }
 
-    /// Projects in the order the sidebar shows them, which the phone mirrors.
-    public var sortedProjects: [Project] {
+    /// Every Mac's projects in the order the sidebar shows them; other Macs' after this one's in manual order.
+    public var sortedProjects: [Project] { sorted(allProjects) }
+
+    /// This Mac's projects in the sidebar's order, which the phone mirrors.
+    var sortedLocalProjects: [Project] { sorted(projects) }
+
+    private func sorted(_ projects: [Project]) -> [Project] {
         switch projectSort {
         case .manual: projects
         // Stable sort: projects without tasks or chat keep their manual order, at the bottom.
@@ -281,7 +293,7 @@ public final class AppModel {
     /// When any of the project's tasks was last created, prompted, started working or closed,
     /// or its chat (work on the base branch) was last prompted.
     private func lastUpdate(of project: Project) -> Date {
-        let chatDates = chats.filter { $0.projectID == project.id }.compactMap { $0.prompts.last?.date }
+        let chatDates = [chat(projectID: project.id)].compactMap { $0?.prompts.last?.date }
         return (tasks(in: project.id).flatMap { task in
             [task.createdAt, task.workingSince, task.mergedAt, task.prompts.last?.date].compactMap { $0 }
         } + chatDates).max() ?? .distantPast
@@ -368,6 +380,7 @@ public final class AppModel {
         if let listener = services.remote {
             remote = RemoteServer(model: self, listener: listener)
             await remote?.start()
+            loadPeers()
         }
 
         for task in tasks where !task.status.isClosed {
@@ -592,11 +605,13 @@ public final class AppModel {
     /// Indexes are into `shown`, the order the sidebar displays (the saved order by default), which becomes the saved order.
     public func moveProjects(from source: IndexSet, to destination: Int, shown: [Project]? = nil) {
         guard services != nil else { return }
-        let projects = shown ?? self.projects
+        // Indices in what the sidebar shows, other Macs' projects too. Only this Mac's order is kept.
+        let projects = shown ?? allProjects
         let moved = source.map { projects[$0] }
         var rest = projects.indices.filter { !source.contains($0) }.map { projects[$0] }
         rest.insert(contentsOf: moved, at: destination - source.count(in: 0..<destination))
-        self.projects = rest
+        let local = Set(self.projects.map(\.id))
+        self.projects = rest.filter { local.contains($0.id) }
         changed()
     }
 
@@ -644,6 +659,10 @@ public final class AppModel {
 
     /// Branches that can be the project's base: not its tasks' own branches, which merging would delete.
     public func branches(for projectID: Project.ID) async -> [String] {
+        if let peer = peer(forProject: projectID) {
+            guard case .files(let branches)? = await send(.branches(projectID: projectID), to: peer) else { return [] }
+            return branches
+        }
         guard let services, let project = project(projectID) else { return [] }
         let taskBranches = Set(tasks(in: projectID).map(\.branch))
         return ((try? await services.git.branches(repo: project.repoURL)) ?? []).filter { !taskBranches.contains($0) }
@@ -668,7 +687,11 @@ public final class AppModel {
     @discardableResult
     public func createTask(projectID: Project.ID, prompt: String, attachments: [String] = [],
                            agent: AgentKind? = nil, baseBranch: String? = nil) -> TaskItem.ID? {
-        createTask(projectID: projectID, prompt: prompt, attachments: attachments, agent: agent, baseBranch: baseBranch, schedule: nil)
+        // Another Mac's: it shows up there, and here with its next update.
+        if routed(attachments: attachments, { .createTask(projectID: projectID, prompt: prompt, attachments: $0, agent: agent, baseBranch: baseBranch) }) {
+            return nil
+        }
+        return createTask(projectID: projectID, prompt: prompt, attachments: attachments, agent: agent, baseBranch: baseBranch, schedule: nil)
     }
 
     /// `schedule`: a run of it, with its base, agent, model and permissions instead of the project's.
@@ -707,6 +730,7 @@ public final class AppModel {
     /// `isPending` until then.
     /// `/task <prompt>` starts a new task in the same project instead. `/tag a, b` adds tags to the task; `/tag` alone clears them.
     public func sendPrompt(taskID: TaskItem.ID, text: String, attachments: [String] = []) {
+        if routed(attachments: attachments, { .sendPrompt(taskID: taskID, text: text, attachments: $0) }) { return }
         if let prompt = Self.command("task", text), let task = task(taskID) {
             createTask(projectID: task.projectID, prompt: prompt, attachments: attachments)
             return
@@ -753,12 +777,14 @@ public final class AppModel {
     /// A tag no task or plan has any more leaves the project too, unless `keepUnused`: the tags popover keeps it
     /// listed until it closes, so it can be checked again, and then calls `pruneTags`.
     public func removeTag(taskID: TaskItem.ID, _ tag: String, keepUnused: Bool = false) {
+        if routed(.removeTag(taskID: taskID, tag: tag)) { return }
         update(taskID) { $0.tags = Self.removing(tag, from: $0.tags) }
         if !keepUnused, let projectID = task(taskID)?.projectID { pruneTags(projectID: projectID) }
     }
 
     /// As `removeTag(taskID:)`, for a plan.
     public func removeTag(planID: Plan.ID, _ tag: String, keepUnused: Bool = false) {
+        if routed(.removePlanTag(planID: planID, tag: tag)) { return }
         updatePlan(planID) { $0.tags = Self.removing(tag, from: $0.tags) }
         if !keepUnused, let projectID = plan(planID)?.projectID { pruneTags(projectID: projectID) }
     }
@@ -797,6 +823,7 @@ public final class AppModel {
 
     /// Adds comma-separated tags, skipping ones it already has (ignoring case). An empty list clears them.
     public func addTags(taskID: TaskItem.ID, _ list: String) {
+        if routed(.addTags(taskID: taskID, tags: list)) { return }
         let new = Self.tagList(list)
         update(taskID) { $0.tags = Self.adding(new, to: $0.tags) }
         if let projectID = task(taskID)?.projectID { register(new, projectID: projectID) }
@@ -804,6 +831,7 @@ public final class AppModel {
 
     /// As `addTags(taskID:)`, for a plan.
     public func addTags(planID: Plan.ID, _ list: String) {
+        if routed(.addPlanTags(planID: planID, tags: list)) { return }
         let new = Self.tagList(list)
         updatePlan(planID) { $0.tags = Self.adding(new, to: $0.tags) }
         if let projectID = plan(planID)?.projectID { register(new, projectID: projectID) }
@@ -875,6 +903,7 @@ public final class AppModel {
     /// Carries on with a task that was stopped or interrupted (`TaskItem.canResume`), in the same
     /// session, without adding anything to its prompts.
     public func resume(taskID: TaskItem.ID) {
+        if routed(.resume(taskID: taskID)) { return }
         guard services != nil, let task = task(taskID), task.canResume, !busy.contains(taskID),
               runs[taskID]?.active != true else { return }
         beginWorking(taskID)
@@ -895,6 +924,7 @@ public final class AppModel {
 
     /// `tellsChat` false: the chat merged it itself, so it isn't told.
     public func merge(taskID: TaskItem.ID, tellsChat: Bool = true) async {
+        if let peer = peer(forTask: taskID) { await send(.merge(taskID: taskID), to: peer); return }
         guard let services, let task = task(taskID), !task.status.isClosed,
               let project = project(for: task), !busy.contains(taskID) else { return }
         busy.insert(taskID)
@@ -939,6 +969,7 @@ public final class AppModel {
     /// Closes a task without merging or pushing: its agent and server stop, its worktree goes, and its record and
     /// conversation stay, archived. Work it has is committed and kept on its branch, to refer back to; with none, the branch goes too.
     public func archive(taskID: TaskItem.ID) async {
+        if let peer = peer(forTask: taskID) { await send(.archive(taskID: taskID), to: peer); return }
         guard let services, let task = task(taskID), !task.status.isClosed, !busy.contains(taskID) else { return }
         busy.insert(taskID)
         defer { busy.remove(taskID) }
@@ -989,6 +1020,7 @@ public final class AppModel {
     /// Pushes every base of the project that has commits to push, merging in what the remote has that
     /// they lack. Never forced.
     public func push(projectID: Project.ID) async {
+        if let peer = peer(forProject: projectID) { await send(.push(projectID: projectID), to: peer); return }
         guard let services, let project = project(projectID), let state = pushStates[projectID],
               !state.isPushing, state.unpushed > 0 else { return }
         pushStates[projectID]?.isPushing = true
@@ -1010,6 +1042,10 @@ public final class AppModel {
     /// or hand to `fixPullConflict`.
     @discardableResult
     public func pull(projectID: Project.ID) async -> [String] {
+        if let peer = peer(forProject: projectID) {
+            guard case .files(let files)? = await send(.pull(projectID: projectID), to: peer) else { return [] }
+            return files
+        }
         guard let services, let project = project(projectID), let remote = pushStates[projectID]?.remote else { return [] }
         let base = project.baseBranch
         do {
@@ -1031,6 +1067,7 @@ public final class AppModel {
     /// it, and merging the task brings both sides into the base.
     @discardableResult
     public func fixPullConflict(projectID: Project.ID) -> TaskItem.ID? {
+        if routed(.fixPullConflict(projectID: projectID)) { return nil }
         guard let project = project(projectID), let remote = pushStates[projectID]?.remote else { return nil }
         let base = project.baseBranch
         return createTask(projectID: projectID, prompt: """
@@ -1043,6 +1080,7 @@ public final class AppModel {
     /// Commits what the task has and pushes its branch to the project's remote, which updates its open
     /// pull request. Never forced.
     public func pushBranch(taskID: TaskItem.ID) async {
+        if let peer = peer(forTask: taskID) { await send(.pushBranch(taskID: taskID), to: peer); return }
         guard let services, let task = task(taskID), let project = project(for: task),
               let remote = await services.git.remote(repo: project.repoURL, branch: task.branch) else { return }
         do {
@@ -1069,6 +1107,11 @@ public final class AppModel {
     /// missing, signed out or fails: GitHub's pre-filled page instead, with why in `lastError` if worth
     /// knowing. Nil (and `lastError`) if the push fails or the remote is not on GitHub. Never opens anything.
     public func openPullRequest(taskID: TaskItem.ID) async -> PullRequestOpening? {
+        if let peer = peer(forTask: taskID) {
+            // Created there: it shows as open with the next update. Otherwise the page to open it on.
+            guard case .url(let url?)? = await send(.pullRequestURL(taskID: taskID), to: peer) else { return nil }
+            return .browser(url)
+        }
         guard let services, let task = task(taskID), let project = project(for: task) else { return nil }
         let base = task.base(in: project)
         let body = [task.description, task.summary].compactMap { $0 }.joined(separator: "\n\n")
@@ -1206,6 +1249,10 @@ public final class AppModel {
     /// The project's base branch in the browser: its base server, started again first if it stopped, once it
     /// answers. Nil (and `lastError`) if it never does.
     public func baseServerURL(projectID: Project.ID) async -> URL? {
+        if let peer = peer(forProject: projectID) {
+            guard case .url(let url?)? = await send(.baseServerURL(projectID: projectID), to: peer), let port = url.port else { return nil }
+            return peer.pairing.preview(port: port)
+        }
         guard let services, !openingBase.contains(projectID) else { return nil }
         if let project = project(projectID), project.serversOff {
             lastError = "Servers are off for \(project.name). Turn them on from its menu in the sidebar."
@@ -1331,6 +1378,7 @@ public final class AppModel {
 
     /// Manual permissions: allow or deny the action in `task.approvalRequest`; the agent continues either way.
     public func answerApproval(taskID: TaskItem.ID, allow: Bool) {
+        if routed(.answerApproval(taskID: taskID, allow: allow)) { return }
         guard services != nil, runs[taskID]?.active == true, var pending = pendingApprovals[taskID],
               !pending.isEmpty, let channel = approvalChannels[taskID] else { return }
         let answered = pending.removeFirst()
@@ -1341,6 +1389,10 @@ public final class AppModel {
 
     /// The files that keep a conflicting task from merging into its base. Empty if none or unknown.
     public func conflictedFiles(taskID: TaskItem.ID) async -> [String] {
+        if let peer = peer(forTask: taskID) {
+            guard case .files(let files)? = await send(.conflictedFiles(taskID: taskID), to: peer) else { return [] }
+            return files
+        }
         guard let services, let task = task(taskID), task.status == .conflict, let project = project(for: task) else { return [] }
         return (try? await services.git.conflictedFiles(repo: project.repoURL, branch: task.branch,
                                                          base: task.base(in: project))) ?? []
@@ -1348,6 +1400,7 @@ public final class AppModel {
 
     /// Hands a conflict back to the agent.
     public func resolveConflict(taskID: TaskItem.ID) {
+        if routed(.resolveConflict(taskID: taskID)) { return }
         guard services != nil, let task = task(taskID), task.status == .conflict, !busy.contains(taskID),
               runs[taskID]?.active != true, let project = project(for: task) else { return }
         beginWorking(taskID)
@@ -1395,6 +1448,7 @@ public final class AppModel {
     /// Points the task at another base: its own commits move onto `base` (a rebase), so merging brings
     /// only its work. If they conflict there, the agent moves them. Not while the agent is working.
     public func changeBase(taskID: TaskItem.ID, to base: String) async {
+        if let peer = peer(forTask: taskID) { await send(.changeBase(taskID: taskID, to: base), to: peer); return }
         guard let services, let task = task(taskID), !task.status.isClosed, !busy.contains(taskID),
               !settingUp.contains(taskID), runs[taskID]?.active != true, let project = project(for: task),
               base != task.branch else { return }
@@ -1437,6 +1491,10 @@ public final class AppModel {
     /// conflicting files are returned, for the user to undo or hand to `fixSyncConflict`. Not while the agent works.
     @discardableResult
     public func syncBase(taskID: TaskItem.ID) async -> [String] {
+        if let peer = peer(forTask: taskID) {
+            guard case .files(let files)? = await send(.syncBase(taskID: taskID), to: peer) else { return [] }
+            return files
+        }
         guard let services, let task = task(taskID), !task.status.isClosed, !busy.contains(taskID),
               !settingUp.contains(taskID), runs[taskID]?.active != true, let project = project(for: task) else { return [] }
         let base = task.base(in: project)
@@ -1469,6 +1527,7 @@ public final class AppModel {
 
     /// Hands an update from the base that conflicted to the agent, which merges the base in and resolves it.
     public func fixSyncConflict(taskID: TaskItem.ID) {
+        if routed(.fixSyncConflict(taskID: taskID)) { return }
         guard services != nil, let task = task(taskID), !task.status.isClosed, !busy.contains(taskID),
               runs[taskID]?.active != true, let project = project(for: task) else { return }
         beginWorking(taskID)
@@ -1495,6 +1554,7 @@ public final class AppModel {
 
     /// The name the user gave it. From here on the agent can't change it.
     public func rename(taskID: TaskItem.ID, to title: String) {
+        if routed(.rename(taskID: taskID, title: title)) { return }
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return }
         update(taskID) { $0.title = title }
@@ -1502,6 +1562,7 @@ public final class AppModel {
 
     /// Stops the agent. The task becomes blocked and can be restarted with a prompt.
     public func stop(taskID: TaskItem.ID) {
+        if routed(.stop(taskID: taskID)) { return }
         guard services != nil, let task = task(taskID), task.status == .working || task.approvalRequest != nil,
               !busy.contains(taskID) else { return }
         // Prompts the agent never got are not sent: they leave the history.
@@ -1515,6 +1576,7 @@ public final class AppModel {
 
     /// Removes the task and all of its resources without merging.
     public func delete(taskID: TaskItem.ID) async {
+        if let peer = peer(forTask: taskID) { await send(.delete(taskID: taskID), to: peer); return }
         guard let services, let task = task(taskID), !busy.contains(taskID) else { return }
         busy.insert(taskID)
         defer { busy.remove(taskID) }
@@ -1529,6 +1591,7 @@ public final class AppModel {
     /// Restarts the dev server. If the worktree folder is gone it is recreated first, and the
     /// project's setup command run in it again.
     public func restartServer(taskID: TaskItem.ID) async {
+        if let peer = peer(forTask: taskID) { await send(.restartServer(taskID: taskID), to: peer); return }
         guard services != nil, let task = task(taskID), !task.status.isClosed, !busy.contains(taskID),
               !settingUp.contains(taskID) else { return }
         if !FileManager.default.fileExists(atPath: task.worktreePath) {
@@ -1543,6 +1606,7 @@ public final class AppModel {
 
     /// True while the task's dev server process is alive. Poll it: a server can die at any time.
     public func isServerRunning(taskID: TaskItem.ID) async -> Bool {
+        if let peer = peer(forTask: taskID) { return peer.task(taskID)?.serverPID != nil }
         guard let services else { return Self.previewServerRunning(task(taskID)) }
         return await services.servers.isRunning(taskID: taskID)
     }
@@ -1550,6 +1614,12 @@ public final class AppModel {
     /// True while something answers on the task's port: the server is up, not just started.
     /// A server can run without answering: still starting, or crashed inside a watcher that stays alive.
     public func isServerAnswering(taskID: TaskItem.ID) async -> Bool {
+        if peer(forTask: taskID) != nil {
+            guard let url = remotePreviewURL(taskID: taskID) else { return false }
+            var request = URLRequest(url: url, timeoutInterval: 2)
+            request.httpMethod = "HEAD"
+            return (try? await URLSession.shared.data(for: request)) != nil
+        }
         guard let services else { return Self.previewServerRunning(task(taskID)) }
         guard let port = task(taskID)?.port else { return false }
         return await services.ports.isListening(port)
@@ -1557,6 +1627,10 @@ public final class AppModel {
 
     /// The last 200 lines of the dev server's output, and why it failed to start if it did.
     public func serverLog(taskID: TaskItem.ID) async -> String {
+        if let peer = peer(forTask: taskID) {
+            guard case .text(let text)? = await send(.serverLog(taskID: taskID), to: peer) else { return "" }
+            return text
+        }
         guard let services else { return Self.previewServerLog }
         let log = await services.servers.log(taskID: taskID, lines: 200)
         guard let failure = serverFailures[taskID] else { return log }
@@ -1567,6 +1641,8 @@ public final class AppModel {
     /// same time; this does nothing while the target is already building. Returns the Mac app to open: the last
     /// line of the output, if that is the path of a .app. An iOS app is run on a simulator right here instead.
     public func build(taskID: TaskItem.ID, target targetID: BuildTarget.ID) async -> URL? {
+        // Built there: there's nothing to open here.
+        if let peer = peer(forTask: taskID) { await send(.build(taskID: taskID, target: targetID), to: peer); return nil }
         let key = BuildKey(taskID: taskID, targetID: targetID)
         guard let services, let task = task(taskID), !task.status.isClosed, let project = project(for: task),
               project.isApp, builds[key] != .building,
@@ -1726,7 +1802,8 @@ public final class AppModel {
 
     /// The latest build of the target since launch. Nil: not built yet.
     public func buildState(taskID: TaskItem.ID, target: BuildTarget.ID) -> BuildState? {
-        builds[BuildKey(taskID: taskID, targetID: target)]
+        let key = BuildKey(taskID: taskID, targetID: target)
+        return peer(forTask: taskID).map { $0.state.builds[key] } ?? builds[key]
     }
 
     /// The output of the target's last build.
@@ -1756,12 +1833,22 @@ public final class AppModel {
     }
 
     public func loadChanges(taskID: TaskItem.ID) async -> Result<DiffSummary, Error> {
-        await readDiff(taskID) { git, worktree, base in try await git.changes(worktree: worktree, base: base) }
+        if let peer = peer(forTask: taskID) {
+            let (result, error) = await peer.perform(.loadChanges(taskID: taskID))
+            guard case .changes(let changes)? = result else { return .failure(Failure(error ?? "\(peer.displayName) didn't send the changes.")) }
+            return .success(changes)
+        }
+        return await readDiff(taskID) { git, worktree, base in try await git.changes(worktree: worktree, base: base) }
             ?? .success(DiffSummary(files: Self.previewDiff(task(taskID)).map(\.change)))
     }
 
     public func loadDiff(taskID: TaskItem.ID) async -> Result<[FileDiff], Error> {
-        await readDiff(taskID) { git, worktree, base in try await git.diff(worktree: worktree, base: base) }
+        if let peer = peer(forTask: taskID) {
+            let (result, error) = await peer.perform(.loadDiff(taskID: taskID))
+            guard case .diff(let files)? = result else { return .failure(Failure(error ?? "\(peer.displayName) didn't send the diff.")) }
+            return .success(files)
+        }
+        return await readDiff(taskID) { git, worktree, base in try await git.diff(worktree: worktree, base: base) }
             ?? .success(Self.previewDiff(task(taskID)))
     }
 
@@ -1834,6 +1921,10 @@ public final class AppModel {
     /// The project's tasks that `TaskItem.matches` the search, replies and changed files included. For the phone.
     /// ponytail: reads every log and worktree per search, the phone waits for typing to pause; cache if it gets slow.
     public func searchTasks(projectID: Project.ID, query: String) async -> [TaskItem.ID] {
+        if let peer = peer(forProject: projectID) {
+            guard case .taskIDs(let ids)? = await peer.perform(.searchTasks(projectID: projectID, query: query)).0 else { return [] }
+            return ids
+        }
         var found: [TaskItem.ID] = []
         for task in tasks(in: projectID) where task.matches(query, extra: await searchText(taskID: task.id)) {
             found.append(task.id)
@@ -1843,6 +1934,9 @@ public final class AppModel {
 
     /// Reads the task's log as a conversation. nil for the preview model.
     public func transcript(taskID: TaskItem.ID) -> TranscriptReader? {
+        if let peer = peer(forTask: taskID), let agent = task(taskID)?.agent {
+            return TranscriptReader(log: .task(taskID), agent: agent) { await peer.logBytes(.task(taskID), from: $0, length: $1) }
+        }
         guard let services, let agent = task(taskID)?.agent else { return nil }
         return TranscriptReader(log: .task(taskID), store: services.store, agent: agent)
     }
@@ -1861,22 +1955,27 @@ public final class AppModel {
     }
 
     public func chat(projectID: Project.ID) -> ProjectChat? {
-        chats.first { $0.projectID == projectID }
+        (peer(forProject: projectID)?.state.chats ?? chats).first { $0.projectID == projectID }
     }
 
     /// Reads the chat's log as a conversation. nil if the chat has not been used, and for the preview model.
     public func chatTranscript(projectID: Project.ID) -> TranscriptReader? {
+        if let peer = peer(forProject: projectID), let chat = chat(projectID: projectID), let project = project(projectID) {
+            return TranscriptReader(log: .chat(chat.id), agent: chat.agent ?? project.defaultAgent) { await peer.logBytes(.chat(chat.id), from: $0, length: $1) }
+        }
         guard let services, let chat = chat(projectID: projectID), let project = project(projectID) else { return nil }
         return TranscriptReader(log: .chat(chat.id), store: services.store, agent: chat.agent ?? project.defaultAgent)
     }
 
     /// Manual permissions: what the chat's agent is asking to do right now.
     public func chatApprovalRequest(projectID: Project.ID) -> String? {
-        chatApprovals[projectID]?.first?.summary
+        if let peer = peer(forProject: projectID) { return peer.state.chatApprovals[projectID] }
+        return chatApprovals[projectID]?.first?.summary
     }
 
     /// Manual permissions: allow or deny `chatApprovalRequest`; the agent continues either way.
     public func answerChatApproval(projectID: Project.ID, allow: Bool) {
+        if routed(.answerChatApproval(projectID: projectID, allow: allow)) { return }
         guard let channel = chatRuns[projectID]?.channel, let answered = chatApprovals[projectID]?.first else { return }
         chatApprovals[projectID]?.removeFirst()
         channel.answer(id: answered.id, allow: allow)
@@ -1886,6 +1985,7 @@ public final class AppModel {
     /// soon as it can take it, or else into a next turn.
     /// `/task <prompt>` starts a new task instead, `/plan <idea>` a plan.
     public func sendChat(projectID: Project.ID, text: String, attachments: [String] = []) {
+        if routed(attachments: attachments, { .sendChat(projectID: projectID, text: text, attachments: $0) }) { return }
         if let prompt = Self.command("task", text) {
             createTask(projectID: projectID, prompt: prompt, attachments: attachments)
             return
@@ -1925,6 +2025,7 @@ public final class AppModel {
 
     /// Stops the reply. What the agent never got is not sent.
     public func stopChat(projectID: Project.ID) {
+        if routed(.stopChat(projectID: projectID)) { return }
         if chat(projectID: projectID) != nil { updateChat(projectID) { $0.prompts.removeAll(where: \.isPending) } }
         // The entry stays (inactive) until the run has wound down, so that the next one can wait for it.
         chatRuns[projectID]?.active = false
@@ -1935,6 +2036,7 @@ public final class AppModel {
 
     /// Forgets the conversation: the next message starts a new session.
     public func newChat(projectID: Project.ID) async {
+        if let peer = peer(forProject: projectID) { await send(.newChat(projectID: projectID), to: peer); return }
         guard let services, let old = chat(projectID: projectID) else { return }
         await cancelChat(projectID)
         chatReports[projectID] = nil
@@ -2622,7 +2724,7 @@ public final class AppModel {
     }
 
     /// A notification titled with the project's name: "<task> is ready for review." or "<task> needs your attention."
-    private func notify(_ task: TaskItem, needsAttention: Bool = true) {
+    func notify(_ task: TaskItem, needsAttention: Bool = true) {
         guard let services else { return }
         let title = project(for: task)?.name ?? ""
         let body = "\(task.title) \(needsAttention ? "needs your attention" : "is ready for review")."
@@ -3042,6 +3144,12 @@ public final class AppModel {
                                                    lastAlive: self.lastAlive, asleepSince: self.asleepSince, wakes: self.wakes))
             }
         }
+        updateBadge()
+    }
+
+    /// The Dock badge, if `attentionCount` changed.
+    func updateBadge() {
+        guard let services else { return }
         let count = attentionCount
         if count != lastBadge {
             lastBadge = count

@@ -53,9 +53,12 @@ struct ScheduleActionItems: View {
     var body: some View {
         Button("Run Now") { model.runScheduleNow(schedule.id) }
         Button(schedule.paused ? "Resume" : "Pause") { model.setSchedulePaused(schedule.id, !schedule.paused) }
-        Button("Edit…") { model.scheduleDraft = schedule }
-        Divider()
-        Button("Delete Schedule…", role: .destructive) { confirmingDelete = true }
+        // Another Mac's schedules are edited there.
+        if model.machineName(of: schedule.projectID) == nil {
+            Button("Edit…") { model.scheduleDraft = schedule }
+            Divider()
+            Button("Delete Schedule…", role: .destructive) { confirmingDelete = true }
+        }
     }
 }
 
@@ -128,8 +131,10 @@ struct ScheduleDetailView: View {
                     .buttonStyle(.glassProminent)
                 Button(schedule.paused ? "Resume" : "Pause") { model.setSchedulePaused(schedule.id, !schedule.paused) }
                     .buttonStyle(.glass)
-                Button("Edit") { model.scheduleDraft = schedule }
-                    .buttonStyle(.glass)
+                if model.machineName(of: schedule.projectID) == nil {
+                    Button("Edit") { model.scheduleDraft = schedule }
+                        .buttonStyle(.glass)
+                }
                 Spacer()
             }
             .controlSize(.large)
@@ -162,7 +167,7 @@ struct ScheduleDetailView: View {
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
             Group {
                 if let task {
-                    StatusIcon(status: task.status, size: 14, pullRequestOpen: model.pullRequests[task.id]?.state == .open,
+                    StatusIcon(status: task.status, size: 14, pullRequestOpen: model.pullRequest(taskID: task.id)?.state == .open,
                                mergedByPullRequest: task.mergedPullRequest != nil, paused: task.isUsageLimited)
                 } else {
                     Image(systemName: run.outcome == .missed ? "exclamationmark.circle" : "xmark.circle")

@@ -51,7 +51,7 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            if model.pairing == nil {
+            if !model.isPaired {
                 PairingView()
             } else {
                 // A stack, not a safe area inset: the navigation bar ignores an inset and ends up under the banner.
@@ -73,7 +73,7 @@ struct RootView: View {
                 .onChange(of: projectID) { if let projectID { lastProject = projectID.uuidString } }
             }
         }
-        .task(id: model.pairing == nil) { await model.checkNotifications() }
+        .task(id: model.isPaired) { await model.checkNotifications() }
         .sheet(isPresented: Binding(get: { model.offersNotifications }, set: { if !$0 { model.declineNotifications() } })) {
             NotificationsOffer()
         }
@@ -205,9 +205,10 @@ private struct LinkBanner: View {
         // Before anything arrived, the projects screen itself says what's going on.
         switch model.hasState ? model.link : .online {
         case .online: EmptyView()
-        case .connecting: banner("Connecting to your Mac…", "antenna.radiowaves.left.and.right")
-        case .offline: banner("Mac offline. Reconnecting…", "wifi.slash")
-        case .refused: banner("Your Mac refused this iPhone. Pair it again if you revoked it.", "lock.slash")
+        case .connecting: banner(model.clients.count > 1 ? "Connecting to your Macs…" : "Connecting to your Mac…", "antenna.radiowaves.left.and.right")
+        case .offline: banner(model.clients.count > 1 ? "Macs offline. Reconnecting…" : "Mac offline. Reconnecting…", "wifi.slash")
+        case .refused: banner(model.clients.count > 1 ? "Your Macs refused this iPhone. Pair again if you revoked it."
+                              : "Your Mac refused this iPhone. Pair it again if you revoked it.", "lock.slash")
         }
     }
 
@@ -220,7 +221,7 @@ private struct LinkBanner: View {
     }
 }
 
-private struct PairingView: View {
+struct PairingView: View {
     @Environment(RemoteModel.self) private var model
 
     var body: some View {
@@ -232,13 +233,13 @@ private struct PairingView: View {
                         .font(.system(size: 72, weight: .light))
                         .foregroundStyle(.tint)
                     BalancedText {
-                        Text("Connect to your Mac")
+                        Text(model.isPaired ? "Add a Mac" : "Connect to your Mac")
                             .font(.largeTitle.bold())
                             .multilineTextAlignment(.center)
                     }
                     VStack(alignment: .leading, spacing: 16) {
                         step("1.circle.fill", "Install **Tailscale** on your Mac and this iPhone, and sign in to the same account on both. It's free.")
-                        step("2.circle.fill", "On your Mac, open Shift, then **Settings > Devices** and click **Pair iPhone**.")
+                        step("2.circle.fill", "On your Mac, open Shift, then **Settings > Devices** and click **Pair iPhone or Mac**.")
                         step("3.circle.fill", "Point this iPhone's Camera at the code on your Mac and open the link it finds.")
                     }
                     Link("Get Tailscale (Free)", destination: URL(string: "https://apps.apple.com/app/tailscale/id1470499037")!)
@@ -266,5 +267,47 @@ private struct PairingView: View {
             Image(systemName: symbol).foregroundStyle(.tint)
         }
         .font(.body)
+    }
+}
+
+/// The Macs this iPhone is paired with, each with its own connection.
+struct MacsView: View {
+    @Environment(RemoteModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var adding = false
+    @State private var forgetting: ShiftClient?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(model.clients, id: \.pairing.server) { client in
+                    LabeledContent(client.displayName, value: Self.status(client.link))
+                        .swipeActions { Button("Forget", role: .destructive) { forgetting = client } }
+                        .contextMenu { Button("Forget", systemImage: "trash", role: .destructive) { forgetting = client } }
+                }
+                Button("Add Mac", systemImage: "plus") { adding = true }
+            }
+            .navigationTitle("Macs")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() } }
+            .sheet(isPresented: $adding) { PairingView() }
+            // A link opened while adding: the root's alert asks, under this sheet.
+            .onChange(of: model.proposedPairing) { if model.proposedPairing != nil { adding = false; dismiss() } }
+            .confirmationDialog("Forget \(forgetting?.displayName ?? "this Mac")?",
+                                isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } })) {
+                Button("Forget", role: .destructive) { if let forgetting { model.forget(forgetting) } }
+            } message: {
+                Text("Its projects leave this iPhone. To connect again you'll need a new code from Shift on that Mac.")
+            }
+        }
+    }
+
+    static func status(_ link: ShiftClient.Link) -> String {
+        switch link {
+        case .online: "Online"
+        case .connecting: "Connecting…"
+        case .offline: "Offline"
+        case .refused: "Revoked"
+        }
     }
 }

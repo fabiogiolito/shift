@@ -28,6 +28,15 @@ public final class RemoteServer {
     @ObservationIgnored private var pumps: [RemoteConnection: [AgentLog: Task<Void, Never>]] = [:]
     @ObservationIgnored let keepAwake = KeepAwake()
     @ObservationIgnored private var tailnetShared = false
+    /// Where the owner's other Macs find Shift on this one to ask to pair (`RemoteListener.pairRequestPath`), whatever
+    /// `tailnetPort` is. Debug builds use their own.
+    #if DEBUG
+    public static let discoveryPort = 47824
+    #else
+    public static let discoveryPort = 47823
+    #endif
+    /// Which Mac this is (`RemoteListener.machineID`).
+    public var machineID: UUID { listener.machineID }
 
     init(model: AppModel, listener: RemoteListener) {
         self.model = model
@@ -44,14 +53,18 @@ public final class RemoteServer {
         port = await listener.start(.init(
             opened: { [weak self] connection in input.yield { self?.opened(connection) } },
             received: { [weak self] connection, data in input.yield { self?.received(data, from: connection) } },
-            closed: { [weak self] connection in input.yield { self?.closed(connection) } }))
+            closed: { [weak self] connection in input.yield { self?.closed(connection) } },
+            pairRequest: { [weak self] name, reply in input.yield { self?.askToPair(name, reply: reply) } }))
         tailnetPort = port == nil ? nil : listener.tailnetPort
         observe()
-        guard !devices.isEmpty else { return }
+        guard port != nil, model?.services?.tailscale != nil else { return }
         // Tailscale may not be up yet at login.
         Task { [weak self] in
-            while let self, !self.devices.isEmpty {
-                if await self.shareOnTailnet() != nil { return }
+            while let self {
+                if await self.shareForDiscovery() {
+                    if self.devices.isEmpty { return }
+                    if await self.shareOnTailnet() != nil { return }
+                }
                 try? await Task.sleep(for: .seconds(60))
             }
         }
@@ -95,6 +108,38 @@ public final class RemoteServer {
         }
     }
 
+    /// Lets the owner's other Macs find this one and ask to pair. Only the owner gets an answer, and only once allowed here.
+    private func shareForDiscovery() async -> Bool {
+        guard let port, let shared = await model?.shareOnTailnet(port: Self.discoveryPort, local: port) else { return false }
+        listener.auth.setOwner(shared.owner)
+        return true
+    }
+
+    /// Asks here whether the Mac may pair. One at a time; unanswered in a minute, it's a no.
+    private func askToPair(_ name: String, reply: @escaping @Sendable (URL?) -> Void) {
+        guard let model, model.pairRequest == nil else { return reply(nil) }
+        let request = MacPairRequest(name: name) { [weak self, weak model] allowed in
+            model?.pairRequest = nil
+            guard allowed, let self else { return reply(nil) }
+            Task {
+                do {
+                    let (device, pairing) = try await self.pair()
+                    self.listener.auth.seen(device.id, name: name)
+                    self.devices = self.listener.auth.devices
+                    reply(pairing.link)
+                } catch {
+                    model?.lastError = error.localizedDescription
+                    reply(nil)
+                }
+            }
+        }
+        model.pairRequest = request
+        Task { [weak model] in
+            try? await Task.sleep(for: .seconds(60))
+            if model?.pairRequest?.id == request.id { request.answer(false) }
+        }
+    }
+
     /// Serves the port on the tailnet and learns who may reach it. The host name, nil if that failed.
     private func shareOnTailnet() async -> String? {
         guard let port, let tailnetPort, let shared = await model?.shareOnTailnet(port: tailnetPort, local: port) else { return nil }
@@ -124,7 +169,7 @@ public final class RemoteServer {
 
     static func snapshot(of model: AppModel) -> RemoteSnapshot {
         var snapshot = RemoteSnapshot()
-        snapshot.projects = model.sortedProjects
+        snapshot.projects = model.sortedLocalProjects
         snapshot.tasks = model.tasks
         snapshot.chats = model.chats
         snapshot.pullRequests = model.pullRequests
@@ -148,7 +193,7 @@ public final class RemoteServer {
     private func opened(_ connection: RemoteConnection) {
         connections.insert(connection)
         seen(connection)
-        connection.post(.hello(version: Wire.version))
+        connection.post(.hello(version: Wire.version, machine: machineID, name: Host.current().localizedName))
         // Together with `connections`, on the main actor: nothing can change between this and the next sync.
         post(.snapshot(sent), to: connection)
         // The Mac only reads these for the project it shows; the phone shows any. Local git, no network.
@@ -184,8 +229,11 @@ public final class RemoteServer {
         case .command(let request):
             Task { @MainActor in
                 // Unlike a message, a command has someone waiting for its reply.
-                let (result, error) = if let command = request.command { await perform(command) }
-                    else { (RemoteResult?.none, String?.some("This Mac's Shift doesn't know this command. Update it.")) }
+                let (result, error) = if let command = request.command {
+                    // Another device's own task ID, never one of this Mac's: see `TaskIDMap`.
+                    if let id = command.taskID, id < 0 { (RemoteResult?.none, String?.some("No such task on this Mac.")) }
+                    else { await perform(command) }
+                } else { (RemoteResult?.none, String?.some("This Mac's Shift doesn't know this command. Update it.")) }
                 connection.post(.reply(id: request.id, result: result, error: error))
             }
         case .subscribe(let log, let offset):

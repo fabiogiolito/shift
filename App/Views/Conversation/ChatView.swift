@@ -53,7 +53,7 @@ struct ChatView: View {
 
     var body: some View {
         let chat = model.chat(projectID: project.id)
-        let replying = model.replyingChats.contains(project.id)
+        let replying = model.isReplying(projectID: project.id)
         ScrollViewReader { proxy in
             ScrollView {
                 // Lazy, and anchored at the bottom: only the turns in view are built, newest first. A long chat's
@@ -154,11 +154,12 @@ struct ChatView: View {
             }
         }
         // The project's folder and its base branch's server, for ⇧⌘T, ⇧⌘E, ⇧⌘O, ⌘R and ⇧⌘C.
-        .focusedSceneValue(\.openInTerminal, OpenInMenu.terminal().map { terminal in {
+        // Not for another Mac's project: its folder is there.
+        .focusedSceneValue(\.openInTerminal, model.machineName(of: project.id) != nil ? nil : OpenInMenu.terminal().map { terminal in {
             ExternalApps().open(project.repoURL, withApp: terminal)
         } })
-        .focusedSceneValue(\.openInFinder) { ExternalApps().open(project.repoURL, in: .finder) }
-        .focusedSceneValue(\.openInEditor, OpenInMenu.editor().map { editor in
+        .focusedSceneValue(\.openInFinder, model.machineName(of: project.id) != nil ? nil : { ExternalApps().open(project.repoURL, in: .finder) })
+        .focusedSceneValue(\.openInEditor, model.machineName(of: project.id) != nil ? nil : OpenInMenu.editor().map { editor in
             TitledAction(title: "Open in \(ExternalApps().name(of: editor))") { ExternalApps().open(project.repoURL, withApp: editor) }
         })
         .focusedSceneValue(\.openPreview, project.isApp ? nil : TitledAction(title: "Open \(project.baseBranch) in Browser") {

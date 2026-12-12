@@ -133,7 +133,7 @@ struct PlanDetailView: View {
             }
             .safeAreaBar(edge: .bottom) {
                 if !writing && !editing {
-                    PromptBar(placeholder: "What should change in the plan?") {
+                    PromptBar(placeholder: "What should change in the plan?", projectID: plan.projectID) {
                         await model.revisePlan(planID, text: $0, attachments: $1)
                     }
                 }

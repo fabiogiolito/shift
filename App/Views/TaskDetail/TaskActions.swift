@@ -22,11 +22,14 @@ struct TaskActionItems: View {
         if !task.status.isClosed {
             // Core recreates a missing folder before the next run; until then there is nothing to open.
             let folderExists = FileManager.default.fileExists(atPath: task.worktreePath)
-            Group {
-                OpenInMenu(directory: task.worktreeURL)
+            // Another Mac's task's folder is on that Mac.
+            if model.machineName(of: project.id) == nil {
+                Group {
+                    OpenInMenu(directory: task.worktreeURL)
+                }
+                .disabled(!folderExists)
+                .help(folderExists ? "" : "The task's folder is recreated the next time the agent runs.")
             }
-            .disabled(!folderExists)
-            .help(folderExists ? "" : "The task's folder is recreated the next time the agent runs.")
             if project.runsApp {
                 Button("App Log") { actions.output = .appLog }
             }
@@ -50,7 +53,9 @@ struct TaskActionItems: View {
         if !task.status.isClosed {
             Button("Archive Task") { Task { await model.archive(taskID: task.id) } }
         }
-        Button("Create Schedule from This…") { model.scheduleDraft = model.scheduleDraft(fromTask: task.id) }
+        if model.machineName(of: project.id) == nil {
+            Button("Create Schedule from This…") { model.scheduleDraft = model.scheduleDraft(fromTask: task.id) }
+        }
         Divider()
         Button("Tags…") { actions.editingTags = true }
         Button("Rename Task…") { actions.renaming = true }

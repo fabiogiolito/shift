@@ -3,7 +3,8 @@ import ShiftCore
 
 /// Shift's own settings (⌘,), for every project. Each project's are in Project Settings (⇧⌘,).
 struct SettingsView: View {
-    @AppStorage("settingsTab") private var tab = "general"
+    /// Per window: every running Shift shares its defaults, and one switching tabs mustn't move another's.
+    @SceneStorage("settingsTab") private var tab = "general"
 
     var body: some View {
         TabView(selection: $tab) {
@@ -16,6 +17,9 @@ struct SettingsView: View {
             PairedDevicesView()
                 .tabItem { Label("Devices", systemImage: "iphone") }
                 .tag("devices")
+            ComputersView()
+                .tabItem { Label("Computers", systemImage: "desktopcomputer") }
+                .tag("computers")
         }
     }
 }

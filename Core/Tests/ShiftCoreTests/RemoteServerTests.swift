@@ -209,9 +209,15 @@ final class RemoteAuthTests: XCTestCase {
         XCTAssertNil(auth.caller(headers: headers(token: nil, login: "me@example.com")))
         XCTAssertNil(auth.caller(headers: headers(token: "wrong", login: "me@example.com")))
         XCTAssertNil(auth.caller(headers: headers(token: token, login: "someone@else.com")), "Another person on the tailnet")
-        XCTAssertNil(auth.caller(headers: headers(token: token)), "A tagged device, or a local process")
+        XCTAssertNil(auth.caller(headers: headers(token: token, forwarded: true)), "A tagged device")
         auth.setOwner(nil)
         XCTAssertNil(auth.caller(headers: headers(token: token, login: "me@example.com")), "The owner isn't known yet")
+        XCTAssertEqual(auth.caller(headers: headers(token: token)), .device(device.id), "Another Shift on this Mac, over loopback")
+        XCTAssertFalse(auth.isOwner(headers: headers(token: nil, login: "me@example.com")))
+        auth.setOwner("me@example.com")
+        XCTAssertTrue(auth.isOwner(headers: headers(token: nil, login: "ME@example.com")))
+        XCTAssertFalse(auth.isOwner(headers: headers(token: nil, login: "them@example.com")))
+        XCTAssertFalse(auth.isOwner(headers: headers(token: nil)))
     }
 
     func testRevokedDeviceIsRefusedEvenAfterRestart() {
@@ -485,7 +491,7 @@ final class RemoteServerTests: XCTestCase {
         defer { gate.open() }
         let client = Client(port: port, token: localToken)
         let hello = try await client.next()
-        XCTAssertEqual(hello, .hello(version: Wire.version))
+        XCTAssertEqual(hello, .hello(version: Wire.version, machine: listener.machineID, name: Host.current().localizedName))
         let snapshot: RemoteSnapshot = try await client.first { if case .snapshot(let snapshot) = $0 { snapshot } else { nil } }
         XCTAssertEqual(snapshot.projects, [project])
         XCTAssertEqual(snapshot.tasks.map(\.id), [id])
@@ -493,6 +499,80 @@ final class RemoteServerTests: XCTestCase {
         model.rename(taskID: id, to: "Renamed on the Mac")
         let pushed: TaskItem = try await client.first { if case .task(let task) = $0, task.title == "Renamed on the Mac" { task } else { nil } }
         XCTAssertEqual(pushed, Wire.decode(TaskItem.self, from: Wire.encode(model.task(id)))) // Whole, dates to the second.
+    }
+
+    // MARK: Another device's client
+
+    private var localPairing: Pairing { Pairing(shiftServer: "http://127.0.0.1:\(port)?token=\(localToken)")! }
+
+    func testShiftClientMapsTaskIDsBothWays() async throws {
+        let (id, gate) = try await createPausedTask()
+        defer { gate.open() }
+        let client = ShiftClient(pairing: localPairing, device: "Laptop")
+        client.connect()
+        defer { client.disconnect() }
+        await waitUntil("the snapshot") { client.hasState }
+        XCTAssertEqual(client.machine, listener.machineID)
+        XCTAssertEqual(client.state.projects, [project])
+        let task = try XCTUnwrap(client.state.tasks.first)
+        XCTAssertLessThan(task.id, 0)
+        XCTAssertEqual(task.number, id)
+        XCTAssertTrue(client.owns(.stop(taskID: task.id)))
+        XCTAssertFalse(client.owns(.stop(taskID: id)))
+
+        let stopped = await client.perform(.stop(taskID: task.id))
+        XCTAssertEqual(stopped.0, .done)
+        XCTAssertEqual(model.task(id)?.status, .blocked)
+        await waitUntil("the change to come back") { client.task(task.id)?.status == .blocked }
+
+        // An ID that was never mapped back never reaches a task.
+        let refused = await client.perform(.rename(taskID: -5, title: "x"))
+        XCTAssertNil(refused.0)
+        XCTAssertNotNil(refused.1)
+        let raw = await server.perform(.rename(taskID: id, title: "Still here"))
+        XCTAssertEqual(raw.0, .done)
+    }
+
+    func testAnotherMacsProjectsAreListedButNeitherSavedNorPublished() async throws {
+        let (id, gate) = try await createPausedTask()
+        defer { gate.open() }
+        let laptopProject = Project(name: "Laptop's", repoPath: temp.path, baseBranch: "main")
+        let laptopStore = MockStore()
+        laptopStore.state = AppState(projects: [laptopProject])
+        let laptop = AppModel(services: Services(git: MockGit(), agents: [.claudeCode: MockAgent()], servers: MockServers(), ports: MockPorts(),
+                                                 notifier: MockNotifier(), store: laptopStore),
+                              worktrees: temp.appendingPathComponent("laptop-worktrees"))
+        await laptop.start()
+        try await laptop.addPeer(link: URL(string: "http://127.0.0.1:\(port)?token=\(localToken)")!)
+        defer { laptop.peers.forEach(laptop.removePeer) }
+        await waitUntil("the other Mac's projects") { laptop.allProjects.count == 2 }
+
+        XCTAssertEqual(Set(laptop.allProjects.map(\.id)), [laptopProject.id, project.id])
+        XCTAssertEqual(laptop.projects, [laptopProject])
+        XCTAssertNotNil(laptop.machineName(of: project.id))
+        XCTAssertNil(laptop.machineName(of: laptopProject.id))
+        let remote = try XCTUnwrap(laptop.tasks(in: project.id).first)
+        XCTAssertLessThan(remote.id, 0)
+        XCTAssertEqual(laptop.task(remote.id)?.title, model.task(id)?.title)
+        XCTAssertTrue(laptop.tasks.isEmpty)
+
+        // Commands go to the Mac with the task, with its own ID.
+        laptop.rename(taskID: remote.id, to: "From the laptop")
+        await waitUntil("the rename there") { self.model.task(id)?.title == "From the laptop" }
+        await waitUntil("and back here") { laptop.task(remote.id)?.title == "From the laptop" }
+
+        // Not saved, not published to the laptop's own phones.
+        await laptop.flush()
+        XCTAssertEqual(laptopStore.state.projects, [laptopProject])
+        XCTAssertTrue(laptopStore.state.tasks.isEmpty)
+        XCTAssertEqual(RemoteServer.snapshot(of: laptop).projects, [laptopProject])
+        XCTAssertTrue(RemoteServer.snapshot(of: laptop).tasks.isEmpty)
+
+        do {
+            try await laptop.addPeer(link: URL(string: "http://127.0.0.1:\(port)?token=\(localToken)")!)
+            XCTFail("Added twice")
+        } catch {}
+        XCTAssertEqual(laptop.peers.count, 1)
     }
 
     func testArchivedTasksReachAnOlderPhoneAsMerged() async throws {
@@ -539,6 +619,26 @@ final class RemoteServerTests: XCTestCase {
         XCTAssertEqual(refused, 401)
         let saved = (try? FileManager.default.contentsOfDirectory(atPath: temp.appendingPathComponent("attachments").path)) ?? []
         XCTAssertEqual(saved, [])
+    }
+
+    func testAnotherOfTheOwnersMacsAsksToPairAndIsAnsweredHere() async throws {
+        listener.auth.setOwner("me@example.com")
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)\(RemoteListener.pairRequestPath)")!)
+        request.httpMethod = "POST"
+        request.httpBody = Wire.encode(RemoteListener.PairRequest(name: "Studio"))
+        let stranger = try await status(request)
+        XCTAssertEqual(stranger, 401, "Not over the tailnet from the owner")
+        XCTAssertNil(model.pairRequest)
+
+        request.setValue("me@example.com", forHTTPHeaderField: "Tailscale-User-Login")
+        request.setValue("100.1.1.1", forHTTPHeaderField: "X-Forwarded-For")
+        async let answered = status(request)
+        await waitUntil("the question") { self.model.pairRequest?.name == "Studio" }
+        model.answerPairRequest(allow: false)
+        let declined = try await answered
+        XCTAssertEqual(declined, 403)
+        XCTAssertNil(model.pairRequest)
+        XCTAssertEqual(listener.auth.devices, [])
     }
 
     func testPairedDeviceThroughTheTailnetAndRevoked() async throws {

@@ -9,6 +9,8 @@ struct ShiftApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var ready = false
     @AppStorage(TextScale.key) private var textScale = 1.0
+    /// A pairing link opened from another Mac (AirDrop, Messages, a browser), until the user agrees to add it.
+    @State private var peerLink: URL?
 
     var body: some Scene {
         Window("Shift", id: "main") {
@@ -29,6 +31,18 @@ struct ShiftApp: App {
                     .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
             }
             .background { OpenWindowHandoff(delegate: delegate) }
+            .onOpenURL { if $0.scheme == "shift-remote" { peerLink = $0 } }
+            .alert("Add \(peerLink.flatMap(Pairing.init(link:))?.server.host ?? "this Mac") to Shift?",
+                   isPresented: Binding(get: { peerLink != nil }, set: { if !$0 { peerLink = nil } }), presenting: peerLink) { link in
+                Button("Add") {
+                    Task {
+                        do { try await delegate.model.addPeer(link: link) } catch { delegate.model.lastError = error.localizedDescription }
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("Its projects show here beside this Mac's, and you can work on them from here. Only add it if you just copied this link from Shift on your own Mac.")
+            }
             // At first launch with what's missing, from Settings › Setup, and when a new project needs something.
             .sheet(isPresented: Bindable(delegate.setupFlow).isPresented) {
                 SetupSheet().environment(delegate.setupFlow)
@@ -208,6 +222,8 @@ private struct ShortcutCommands: Commands {
 /// View › Make Text Bigger and Smaller, for the conversation, the diff and the agent's questions.
 private struct TextSizeCommands: Commands {
     @AppStorage(TextScale.key) private var textScale = 1.0
+    /// A pairing link opened from another Mac (AirDrop, Messages, a browser), until the user agrees to add it.
+    @State private var peerLink: URL?
 
     var body: some Commands {
         CommandGroup(after: .toolbar) {

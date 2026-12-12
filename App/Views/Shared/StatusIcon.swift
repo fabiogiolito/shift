@@ -53,7 +53,7 @@ struct TaskNumber: View {
     let task: TaskItem
 
     var body: some View {
-        Text(String(task.id)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+        Text(String(task.number)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
     }
 }
 
