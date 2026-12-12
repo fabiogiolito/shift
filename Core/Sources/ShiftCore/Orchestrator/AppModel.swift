@@ -893,7 +893,8 @@ public final class AppModel {
         return continuePrompt + " In case my last message didn't reach you, here it is again:\n\n" + last
     }
 
-    public func merge(taskID: TaskItem.ID) async {
+    /// `tellsChat` false: the chat merged it itself, so it isn't told.
+    public func merge(taskID: TaskItem.ID, tellsChat: Bool = true) async {
         guard let services, let task = task(taskID), !task.status.isClosed,
               let project = project(for: task), !busy.contains(taskID) else { return }
         busy.insert(taskID)
@@ -918,6 +919,7 @@ public final class AppModel {
             case .merged:
                 await cleanUp(taskID, keepingBranchUnlessIn: task.base(in: project))
                 markMerged(taskID)
+                if tellsChat { reportToChat(task, "was merged into \(task.base(in: project)).") }
                 await adoptDetectedType(project.id)
                 await refreshPushState(projectID: project.id)
                 // Base moved: other tasks may not merge cleanly any more.
@@ -1167,6 +1169,7 @@ public final class AppModel {
                 await cleanUp(id)
                 markMerged(id)
                 update(id) { $0.mergedPullRequest = pullRequest.number }
+                reportToChat(task, "was merged into \(task.base(in: project)) through pull request #\(pullRequest.number).")
                 busy.remove(id)
             }
         }
