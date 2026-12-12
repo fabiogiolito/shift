@@ -202,7 +202,8 @@ private struct LinkBanner: View {
     @Environment(RemoteModel.self) private var model
 
     var body: some View {
-        switch model.link {
+        // Before anything arrived, the projects screen itself says what's going on.
+        switch model.hasState ? model.link : .online {
         case .online: EmptyView()
         case .connecting: banner(model.clients.count > 1 ? "Connecting to your Macs…" : "Connecting to your Mac…", "antenna.radiowaves.left.and.right")
         case .offline: banner(model.clients.count > 1 ? "Macs offline. Reconnecting…" : "Mac offline. Reconnecting…", "wifi.slash")
@@ -222,30 +223,50 @@ private struct LinkBanner: View {
 
 struct PairingView: View {
     @Environment(RemoteModel.self) private var model
-    @State private var link = ""
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Label("On your Mac, open Shift and choose Shift > Settings > Devices > Pair iPhone or Mac.", systemImage: "1.circle")
-                    Label("Point this iPhone's Camera at the code, and open the link it finds.", systemImage: "2.circle")
-                    Label("Both need Tailscale, signed in to the same account.", systemImage: "3.circle")
+        // Centered, scrolling only when large text makes it taller than the screen.
+        GeometryReader { geometry in
+            ScrollView {
+                VStack(spacing: 28) {
+                    Image(systemName: "macbook.and.iphone")
+                        .font(.system(size: 72, weight: .light))
+                        .foregroundStyle(.tint)
+                    BalancedText {
+                        Text(model.isPaired ? "Add a Mac" : "Connect to your Mac")
+                            .font(.largeTitle.bold())
+                            .multilineTextAlignment(.center)
+                    }
+                    VStack(alignment: .leading, spacing: 16) {
+                        step("1.circle.fill", "Install **Tailscale** on your Mac and this iPhone, and sign in to the same account on both. It's free.")
+                        step("2.circle.fill", "On your Mac, open Shift, then **Settings > Devices** and click **Pair iPhone or Mac**.")
+                        step("3.circle.fill", "Point this iPhone's Camera at the code on your Mac and open the link it finds.")
+                    }
+                    Link("Get Tailscale (Free)", destination: URL(string: "https://apps.apple.com/app/tailscale/id1470499037")!)
+                        .buttonStyle(.bordered)
+                    PasteButton(payloadType: String.self) { strings in
+                        if let link = strings.first, let url = URL(string: link.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                            Task { @MainActor in model.open(link: url) }
+                        }
+                    }
+                    .labelStyle(.titleAndIcon)
+                    .buttonBorderShape(.capsule)
                 }
-                Section("Or paste the link") {
-                    TextField("shift-remote://…", text: $link)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .onSubmit(openLink)
-                    Button("Pair", action: openLink).disabled(link.isEmpty)
-                }
+                .padding(32)
+                .frame(maxWidth: 480)
+                .frame(maxWidth: .infinity, minHeight: geometry.size.height)
             }
-            .navigationTitle(model.isPaired ? "Add a Mac" : "Connect to Your Mac")
+            .scrollBounceBehavior(.basedOnSize)
         }
     }
 
-    private func openLink() {
-        if let url = URL(string: link.trimmingCharacters(in: .whitespacesAndNewlines)) { model.open(link: url) }
+    private func step(_ symbol: String, _ text: LocalizedStringKey) -> some View {
+        Label {
+            Text(text)
+        } icon: {
+            Image(systemName: symbol).foregroundStyle(.tint)
+        }
+        .font(.body)
     }
 }
 

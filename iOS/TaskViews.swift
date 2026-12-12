@@ -11,7 +11,7 @@ struct ProjectsView: View {
     var body: some View {
         Group {
             if !model.hasState {
-                ProgressView()
+                WaitingForMac()
             } else if model.state.projects.isEmpty {
                 EmptyState("No Projects", systemImage: "folder", description: Text("Add a project in Shift on your Mac."))
             } else {
@@ -58,11 +58,39 @@ struct ProjectsView: View {
                 .contentMargins(.top, 16, for: .scrollContent)
             }
         }
-        .navigationTitle("Projects")
+        // None while waiting for the Mac: the message is the whole screen.
+        .navigationTitle(model.hasState ? "Projects" : "")
         .toolbar {
             Button("Macs", systemImage: "desktopcomputer") { showsMacs = true }
         }
         .sheet(isPresented: $showsMacs) { MacsView() }
+    }
+}
+
+/// Before the first snapshot: what the phone is doing about the Mac, and what to check when it can't reach it.
+private struct WaitingForMac: View {
+    @Environment(RemoteModel.self) private var model
+
+    var body: some View {
+        switch model.link {
+        case .refused:
+            EmptyState("Your Mac Refused This iPhone", systemImage: "lock.laptopcomputer",
+                       description: Text("If you revoked it in Shift > Settings > Devices, forget this Mac from the menu and pair again."))
+        case .offline:
+            EmptyState(title: "Can't Reach Your Mac", systemImage: "laptopcomputer.slash",
+                       description: Text("Make sure your Mac is awake with Shift open, and Tailscale is on, on both devices.")) {
+                // Its own paragraph, balanced apart from the first.
+                BalancedText {
+                    Text("Shift connects automatically when your Mac comes online.")
+                        .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
+            }
+        case .connecting, .online:
+            EmptyState(title: "Connecting to Your Mac", systemImage: "macbook.and.iphone",
+                       description: Text("Your projects and tasks will show up here.")) {
+                ProgressView()
+            }
+        }
     }
 }
 
@@ -275,7 +303,8 @@ struct ChatView: View {
                 .padding()
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .defaultScrollAnchor(.bottom)
+        // Only on open: anchored at the bottom, growth would move the text while scrolled back to read it.
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
         .scrollPosition($scroll)
         // On send, the new message and "Working…" in view.
         .onChange(of: chat?.prompts.count) { withAnimation { scroll.scrollTo(edge: .bottom) } }
@@ -299,7 +328,8 @@ struct ChatView: View {
             if !scrolledUp && new[0] > old[0] {
                 scroll.scrollTo(edge: .bottom)
             } else {
-                scrolledUp = new[1] > 100
+                // Even a little: scrolled back to read what's arriving, it holds still.
+                scrolledUp = new[1] > 20
             }
         }
         .scrollDismissesKeyboard(.interactively)

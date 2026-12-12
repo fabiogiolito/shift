@@ -11,9 +11,26 @@ struct PairedDevicesView: View {
     @State private var isPairing = false
     /// The link was copied, to paste on another Mac: it stays valid after the tab closes.
     @State private var copied = false
+    /// Nil until checked.
+    @State private var tailscaleReady: Bool?
 
     var body: some View {
         Form {
+            if tailscaleReady == false {
+                Section {
+                    Label {
+                        Text("Your iPhone needs Tailscale to reach this Mac")
+                        Text(MacSetup.hasTailscaleApp()
+                             ? "Open Tailscale, sign in and turn it on. Use the same account on your iPhone."
+                             : "Install the free Tailscale app on this Mac and on your iPhone, and sign in to the same account on both.")
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+                    }
+                    if !MacSetup.hasTailscaleApp() {
+                        Link("Download Tailscale (Free)", destination: URL(string: "https://tailscale.com/download/mac")!)
+                    }
+                }
+            }
             Section {
                 ForEach(model.remoteDevices.filter { $0.lastSeen != nil }) { device in
                     LabeledContent {
@@ -56,6 +73,13 @@ struct PairedDevicesView: View {
         .onChange(of: model.remoteDevices) {
             // The phone connected: its code has done its job.
             if let id = code?.device.id, model.remoteDevices.first(where: { $0.id == id })?.lastSeen != nil { code = nil }
+        }
+        .task {
+            // ponytail: polls while shown, like Setup; Tailscale has no change notification.
+            while !Task.isCancelled {
+                tailscaleReady = await MacSetup.isTailscaleReady()
+                try? await Task.sleep(for: .seconds(3))
+            }
         }
         .task {
             if code == nil, !model.remoteDevices.contains(where: { $0.lastSeen != nil }) { pair() }

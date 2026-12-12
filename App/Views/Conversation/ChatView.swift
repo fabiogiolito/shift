@@ -41,6 +41,8 @@ struct ChatView: View {
     @State private var confirmingNew = false
     /// Scrolled back from the newest message: shows the button that jumps down.
     @State private var scrolledUp = false
+    /// At the newest message: what arrives scrolls into view. Scrolled back even a little, the text holds still.
+    @State private var following = true
 
     private let bottom = "bottom"
 
@@ -73,15 +75,22 @@ struct ChatView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(TaskDetailView.margin)
             }
-            .defaultScrollAnchor(.bottom)
+            // Opens on the newest message, but growth doesn't pull the view: following does that, only at the bottom.
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
             // On send, and again once the bar grows its "Working…" row, after the safe area takes it in.
             .onChange(of: chat?.prompts.count) { scrollDown(proxy) }
             .onChange(of: replying) { if replying { scrollDown(proxy) } }
-            // Follows the reply as it arrives, unless scrolled back to read.
-            .onChange(of: turns) { if !scrolledUp { scrollDown(proxy) } }
-            .onScrollGeometryChange(for: Bool.self) { geo in
-                geo.contentSize.height - geo.visibleRect.maxY > 100
-            } action: { scrolledUp = $1 }
+            // Follows the reply as it arrives, unless scrolled back to read. Growing doesn't count as scrolling back.
+            .onScrollGeometryChange(for: [CGFloat].self) { geo in
+                [geo.contentSize.height, geo.contentSize.height + geo.contentInsets.bottom - geo.visibleRect.maxY]
+            } action: { old, new in
+                if following && new[0] > old[0] {
+                    scrollDown(proxy)
+                } else {
+                    following = new[1] < 20
+                    scrolledUp = new[1] > 100
+                }
+            }
             .overlay(alignment: .bottom) {
                 if scrolledUp {
                     Button("Scroll to Bottom", systemImage: "arrow.down") {
