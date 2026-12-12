@@ -24,7 +24,7 @@ struct PlanRow: View {
                 Text(plan.title).lineLimit(1)
                 Spacer()
             }
-            Text(model.planActivity[plan.id] ?? plan.error ?? "Ready to review")
+            Text(model.planActivity(planID: plan.id) ?? plan.error ?? "Ready to review")
                 .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             if plan.tags?.isEmpty == false { PlanTags(plan: plan).padding(.top, 2) }
         }
@@ -44,10 +44,10 @@ private struct PlanTags: View {
     var body: some View {
         TaskTags(tags: plan.tags, project: model.project(plan.projectID),
                  onRemove: { model.removeTag(planID: plan.id, $0) },
-                 onDelete: { model.deleteTag(projectID: plan.projectID, $0) },
+                 onDelete: model.machineName(of: plan.projectID) == nil ? { model.deleteTag(projectID: plan.projectID, $0) } : nil,
                  isShared: { model.tagIsShared(planID: plan.id, $0) },
-                 onColor: { model.setTagColor(projectID: plan.projectID, $0, $1) },
-                 onRename: { model.renameTag(projectID: plan.projectID, $0, to: $1) }, large: large)
+                 onColor: model.machineName(of: plan.projectID) == nil ? { model.setTagColor(projectID: plan.projectID, $0, $1) } : nil,
+                 onRename: model.machineName(of: plan.projectID) == nil ? { model.renameTag(projectID: plan.projectID, $0, to: $1) } : nil, large: large)
     }
 }
 
@@ -136,8 +136,8 @@ struct PlanDetailView: View {
                     .popover(isPresented: $editingTags, arrowEdge: .bottom) { TagEditor(planID: planID) }
                 }
             }
-            .onAppear {
-                text = model.planText(planID)
+            .task {
+                text = await model.loadPlanText(planID)
                 loaded = true
             }
             .onChange(of: text) {
@@ -149,7 +149,7 @@ struct PlanDetailView: View {
             // What the agent has written so far, while it writes, then all of it.
             .task(id: writing) {
                 repeat {
-                    text = model.planText(planID)
+                    text = await model.loadPlanText(planID)
                     guard writing else { break }
                     try? await Task.sleep(for: .seconds(1))
                 } while !Task.isCancelled
@@ -157,7 +157,7 @@ struct PlanDetailView: View {
             .modifier(FormattingShortcuts())
             // Edited in another app meanwhile.
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                text = model.planText(planID)
+                Task { text = await model.loadPlanText(planID) }
             }
         } else {
             EmptyState("Plan Deleted", systemImage: "doc.text")
@@ -266,14 +266,14 @@ struct PlanDetailView: View {
             if writing {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text(model.planActivity[planID] ?? "Writing the plan…")
+                    Text(model.planActivity(planID: planID) ?? "Writing the plan…")
                 }
                 .foregroundStyle(.secondary)
             } else if let error = plan.error {
                 Label(error, systemImage: "exclamationmark.circle.fill").foregroundStyle(.red)
             }
             if let parent = plan.createdBy {
-                Button("Created by #\(parent)") { selection = parent }
+                Button("Created by #\(model.task(parent)?.number ?? parent)") { selection = parent }
                     .buttonStyle(.link)
                     .disabled(model.task(parent) == nil)
                     .help("Open the task whose agent created this plan")

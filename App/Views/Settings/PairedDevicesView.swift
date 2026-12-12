@@ -2,13 +2,15 @@ import CoreImage.CIFilterBuiltins
 import ShiftCore
 import SwiftUI
 
-/// Pairs phones and revokes them. Anyone with a code can start agents on this Mac, so it's only shown here, at once
+/// Pairs phones and other Macs, and revokes them. Anyone with a code can start agents on this Mac, so it's only shown here, at once
 /// when no phone is paired yet, and revoked when the tab closes unused.
 struct PairedDevicesView: View {
     @Environment(AppModel.self) private var model
     @State private var code: (device: RemoteDevice, pairing: Pairing)?
     @State private var error: String?
     @State private var isPairing = false
+    /// The link was copied, to paste on another Mac: it stays valid after the tab closes.
+    @State private var copied = false
 
     var body: some View {
         Form {
@@ -26,17 +28,24 @@ struct PairedDevicesView: View {
                         if let image = Self.qrCode(code.pairing.link) {
                             Image(nsImage: image).interpolation(.none).resizable().frame(width: 220, height: 220)
                         }
-                        Text("Point your iPhone's Camera at this code. Treat it like a password: it lets that phone run agents on this Mac.")
+                        Text("Point your iPhone's Camera at this code, or copy the link to add this Mac on another Mac in Settings > Computers. Treat it like a password: it lets that device run agents on this Mac.")
                             .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                        Button("Cancel") { cancelCode() }
+                        HStack {
+                            Button(copied ? "Copied" : "Copy Link") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(code.pairing.link.absoluteString, forType: .string)
+                                copied = true
+                            }
+                            Button("Cancel") { copied = false; cancelCode() }
+                        }
                     }
                     .frame(maxWidth: .infinity)
                 } else {
-                    Button(isPairing ? "Preparing…" : "Pair iPhone…") { pair() }.disabled(isPairing)
+                    Button(isPairing ? "Preparing…" : "Pair iPhone or Mac…") { pair() }.disabled(isPairing)
                 }
                 if let error { Text(error).foregroundStyle(.red) }
             } footer: {
-                Text("Your phone reaches this Mac over Tailscale and only while signed in as you. Your Mac stays awake while a task is working.")
+                Text("Your phone and other Macs reach this Mac over Tailscale, and only while signed in as you. Your Mac stays awake while a task is working.")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -51,10 +60,11 @@ struct PairedDevicesView: View {
         .task {
             if code == nil, !model.remoteDevices.contains(where: { $0.lastSeen != nil }) { pair() }
         }
-        .onDisappear(perform: cancelCode)
+        .onDisappear { if !copied { cancelCode() } }
     }
 
     private func pair() {
+        copied = false
         isPairing = true
         error = nil
         Task {

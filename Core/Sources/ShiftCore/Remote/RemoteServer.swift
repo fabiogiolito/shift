@@ -28,6 +28,8 @@ public final class RemoteServer {
     @ObservationIgnored private var pumps: [RemoteConnection: [AgentLog: Task<Void, Never>]] = [:]
     @ObservationIgnored let keepAwake = KeepAwake()
     @ObservationIgnored private var tailnetShared = false
+    /// Which Mac this is (`RemoteListener.machineID`).
+    public var machineID: UUID { listener.machineID }
 
     init(model: AppModel, listener: RemoteListener) {
         self.model = model
@@ -124,7 +126,7 @@ public final class RemoteServer {
 
     static func snapshot(of model: AppModel) -> RemoteSnapshot {
         var snapshot = RemoteSnapshot()
-        snapshot.projects = model.sortedProjects
+        snapshot.projects = model.sortedLocalProjects
         snapshot.tasks = model.tasks
         snapshot.chats = model.chats
         snapshot.pullRequests = model.pullRequests
@@ -148,7 +150,7 @@ public final class RemoteServer {
     private func opened(_ connection: RemoteConnection) {
         connections.insert(connection)
         seen(connection)
-        connection.post(.hello(version: Wire.version))
+        connection.post(.hello(version: Wire.version, machine: machineID, name: Host.current().localizedName))
         // Together with `connections`, on the main actor: nothing can change between this and the next sync.
         post(.snapshot(sent), to: connection)
         // The Mac only reads these for the project it shows; the phone shows any. Local git, no network.
@@ -184,8 +186,11 @@ public final class RemoteServer {
         case .command(let request):
             Task { @MainActor in
                 // Unlike a message, a command has someone waiting for its reply.
-                let (result, error) = if let command = request.command { await perform(command) }
-                    else { (RemoteResult?.none, String?.some("This Mac's Shift doesn't know this command. Update it.")) }
+                let (result, error) = if let command = request.command {
+                    // Another device's own task ID, never one of this Mac's: see `TaskIDMap`.
+                    if let id = command.taskID, id < 0 { (RemoteResult?.none, String?.some("No such task on this Mac.")) }
+                    else { await perform(command) }
+                } else { (RemoteResult?.none, String?.some("This Mac's Shift doesn't know this command. Update it.")) }
                 connection.post(.reply(id: request.id, result: result, error: error))
             }
         case .subscribe(let log, let offset):

@@ -29,11 +29,13 @@ Releasing, signing and the Sparkle key: `docs/RELEASING.md`.
 
 A simulator build talks to its own Mac build, with no pairing: `scripts/build.sh` launches it with `SIMCTL_CHILD_SHIFT_SERVER=http://127.0.0.1:<port>?token=<token>`, read in Debug builds as `SHIFT_SERVER`. An iOS Simulator build target gets the same variable from `AppModel`. The port and token are the files `remote-port` and `remote-dev-token` in that Mac build's `SHIFT_HOME`. The token only works straight over loopback.
 
+Two local Mac builds pair with each other over loopback, without Tailscale: launch one with `SHIFT_HOME=<a>` and `SHIFT_ADD_PEER=http://127.0.0.1:<b's remote-port>?token=<b's remote-dev-token>` (Debug only), the other with `SHIFT_HOME=<b>`.
+
 Debug builds add a demo project on launch (`DemoProject`, in that build's `SHIFT_HOME`): a Next.js "Hello World" with four tasks: one making the background blue, one making the text red, one with a sample open pull request, and one merged through a pull request, for testing the servers on main and on tasks, and their previews, and pull request states, on Mac and iOS. It starts over when it's removed or all its tasks are merged. `SHIFT_PREVIEW` builds skip it.
 
 ## Layout
 
-- `Core/` — shared Swift package, no SwiftUI. Target `ShiftProtocol` builds for macOS and iOS: models, plain data, transcript parser, wire messages (`Wire.swift`); no Process or AppKit. Target `ShiftCore`, Mac only and re-exporting it: service contracts, services, orchestrator, `Remote/` (the server phones connect to, which only uses `AppModel`).
+- `Core/` — shared Swift package, no SwiftUI. Target `ShiftProtocol` builds for macOS and iOS: models, plain data, transcript parser, wire messages (`Wire.swift`, with `TaskIDMap`), and the client of one Mac's server (`ShiftClient`); no Process or AppKit. Target `ShiftCore`, Mac only and re-exporting it: service contracts, services, orchestrator, `Remote/` (the server phones and other Macs connect to, which only uses `AppModel`). `Orchestrator/Peers.swift`: other Macs this one is paired with, whose projects `AppModel` lists beside its own (negative task IDs) and sends commands to; its stored `projects`/`tasks` stay this Mac's only.
 - `App/` — macOS SwiftUI app, target `Shift`. Talks only to `AppModel`.
-- `iOS/` — iOS SwiftUI app, target `ShiftMobile`. Imports only `ShiftProtocol`, and talks only to `RemoteModel`. Also compiles `StatusIcon`, `MarkdownText` and `EmptyState` from `App/Views/Shared/`.
+- `iOS/` — iOS SwiftUI app, target `ShiftMobile`. Imports only `ShiftProtocol`, and talks only to `RemoteModel`, which wraps one `ShiftClient` per paired Mac and merges them. Also compiles `StatusIcon`, `MarkdownText` and `EmptyState` from `App/Views/Shared/`.
 - `Core/Sources/ShiftCore/Models/Services.swift` — the contracts between orchestrator and machinery. Read this first.

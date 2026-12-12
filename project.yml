@@ -47,6 +47,10 @@ targets:
         SUEnableAutomaticChecks: true
         # TelemetryDeck app ID for anonymous usage counts (App/Analytics.swift). Empty: nothing is sent.
         ShiftTelemetryAppID: $(SHIFT_TELEMETRY_APP_ID)
+        # Another Mac's pairing link (Settings > Devices > Copy Link) opens here, to add it (ShiftApp.swift).
+        CFBundleURLTypes:
+          - CFBundleURLName: com.fabiogiolito.shift.pair
+            CFBundleURLSchemes: [shift-remote]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.fabiogiolito.shift

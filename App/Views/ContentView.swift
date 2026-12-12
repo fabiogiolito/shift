@@ -18,8 +18,9 @@ struct ContentView: View {
     /// The project a selected row belongs to: a task's, a schedule's or a plan's.
     private func owner(_ id: TaskItem.ID?) -> Project.ID? {
         guard let id else { return nil }
-        return model.task(id)?.projectID ?? model.schedules.first { $0.selectionID == id }?.projectID
-            ?? model.plans.first { $0.id.selectionID == id }?.projectID
+        return model.task(id)?.projectID ?? model.allProjects.first { project in
+            model.schedules(in: project.id).contains { $0.selectionID == id } || model.plans(in: project.id).contains { $0.id.selectionID == id }
+        }?.id
     }
 
     var body: some View {
@@ -41,7 +42,7 @@ struct ContentView: View {
                                 .sharedBackgroundVisibility(.hidden)
                         }
                         .id(project.id)
-                } else if model.projects.isEmpty {
+                } else if model.allProjects.isEmpty {
                     EmptyState("No Projects", systemImage: "folder",
                                description: Text("Add a Git repository with New Project."))
                 } else {
@@ -94,11 +95,11 @@ struct ContentView: View {
         // Opens on the selected task's project; otherwise clearing a mismatched project would drop the task,
         // e.g. when a notification click reopens the window on a task in another project.
         .onAppear {
-            selectedProject = selectedProject ?? owner(selectedTask) ?? model.projects.first?.id
+            selectedProject = selectedProject ?? owner(selectedTask) ?? model.sortedProjects.first?.id
             checkFolder()
         }
-        .onChange(of: model.projects) {
-            if selectedProject.flatMap(model.project) == nil { selectedProject = model.projects.first?.id }
+        .onChange(of: model.allProjects) {
+            if selectedProject.flatMap(model.project) == nil { selectedProject = model.sortedProjects.first?.id }
         }
         // A notification click selects a task from outside; follow it to its project.
         .onChange(of: selectedTask) {
@@ -111,7 +112,7 @@ struct ContentView: View {
         }
         // ⇧⌘[ ⇧⌘] and ⌘[ ⌘]: wrap around, in the order the sidebar and the task list show.
         .focusedSceneValue(\.selectProject) { offset in
-            let ids = model.projects.map(\.id)
+            let ids = model.sortedProjects.map(\.id)
             guard !ids.isEmpty else { return }
             let index = selectedProject.flatMap(ids.firstIndex) ?? (offset > 0 ? -1 : 0)
             selectedProject = ids[(index + offset + ids.count) % ids.count]
@@ -126,7 +127,7 @@ struct ContentView: View {
             Task { if let url = await model.repositoryURL(projectID: project.id) { ExternalApps().openInBrowser(url) } }
         } })
         // ⌥⌘N
-        .focusedSceneValue(\.newSchedule, project.map { project in {
+        .focusedSceneValue(\.newSchedule, project.flatMap { model.machineName(of: $0.id) == nil ? $0 : nil }.map { project in {
             model.scheduleDraft = model.newSchedule(projectID: project.id)
         } })
         .modifier(ScheduleFormPresenter(selectedProject: $selectedProject, selectedTask: $selectedTask))
@@ -148,7 +149,7 @@ struct ContentView: View {
     }
 
     private func checkFolder() {
-        guard let project = selectedProject.flatMap(model.project),
+        guard let project = selectedProject.flatMap(model.project), model.machineName(of: project.id) == nil,
               !FileManager.default.fileExists(atPath: project.repoPath) else { return }
         missingProject = project
     }

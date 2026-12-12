@@ -189,11 +189,12 @@ struct TaskDetailView: View {
                     Text(headline).font(.title3).textSelection(.enabled)
                 }
                 if task.tags?.isEmpty == false {
+                    let local = model.machineName(of: project.id) == nil
                     TaskTags(tags: task.tags, project: project, onRemove: { model.removeTag(taskID: task.id, $0) },
-                             onDelete: { model.deleteTag(projectID: project.id, $0) },
+                             onDelete: local ? { model.deleteTag(projectID: project.id, $0) } : nil,
                              isShared: { model.tagIsShared(taskID: task.id, $0) },
-                             onColor: { model.setTagColor(projectID: project.id, $0, $1) },
-                             onRename: { model.renameTag(projectID: project.id, $0, to: $1) }, large: true)
+                             onColor: local ? { model.setTagColor(projectID: project.id, $0, $1) } : nil,
+                             onRename: local ? { model.renameTag(projectID: project.id, $0, to: $1) } : nil, large: true)
                 }
             }
             .padding(.bottom, 8)
@@ -239,7 +240,7 @@ struct TaskDetailView: View {
     }
 
     private var pullRequestLine: String? {
-        guard let pullRequest = model.pullRequests[taskID] else { return nil }
+        guard let pullRequest = model.pullRequest(taskID: taskID) else { return nil }
         let name = "Pull request #\(pullRequest.number)"
         return switch pullRequest.state {
         case .open: pullRequest.hasNewWork ? "\(name) is open. The latest changes here aren't in it yet." : "\(name) is open."
@@ -267,8 +268,8 @@ struct TaskDetailView: View {
                         model.updateProject(updated)
                     }
                     .buttonStyle(.glass).controlSize(.small)
-                } else if let server = task.serverURL, let port = task.port {
-                    let tailnet = model.tailnetHost.flatMap { URL(string: "https://\($0):\(port)") }
+                } else if let server = model.remotePreviewURL(taskID: taskID) ?? task.serverURL, let port = task.port {
+                    let tailnet = model.peer(forTask: taskID) != nil ? nil : model.tailnetHost.flatMap { URL(string: "https://\($0):\(port)") }
                     Group { serverButton(local: server, tailnet: tailnet, port: port) }
                     .task(id: task.port) {
                         while !Task.isCancelled {
@@ -339,6 +340,7 @@ struct TaskDetailView: View {
 
     /// What the server button opens: localhost, or the tailnet when that's the chosen one.
     private func previewURL(_ task: TaskItem, _ project: Project) -> URL? {
+        if let remote = model.remotePreviewURL(taskID: task.id) { return project.isApp || project.serversOff ? nil : remote }
         guard !project.isApp, !project.serversOff, let local = task.serverURL, let port = task.port else { return nil }
         return opensTailnet ? model.tailnetHost.flatMap { URL(string: "https://\($0):\(port)") } ?? local : local
     }
@@ -369,9 +371,10 @@ struct TaskDetailView: View {
         Color.clear
             .focusedSceneValue(\.openPreview, previewAction(task, project))
             .focusedSceneValue(\.copyPreviewLink, copyLinkAction(task, project))
-            .focusedSceneValue(\.openInTerminal, terminalAction(task, project))
-            .focusedSceneValue(\.openInEditor, editorAction(task, project))
-            .focusedSceneValue(\.openInFinder, finderAction(task, project))
+            // Another Mac's folders are there.
+            .focusedSceneValue(\.openInTerminal, model.machineName(of: project.id) == nil ? terminalAction(task, project) : nil)
+            .focusedSceneValue(\.openInEditor, model.machineName(of: project.id) == nil ? editorAction(task, project) : nil)
+            .focusedSceneValue(\.openInFinder, model.machineName(of: project.id) == nil ? finderAction(task, project) : nil)
             .focusedSceneValue(\.stopApp, stopAction())
     }
 
@@ -571,7 +574,7 @@ struct TaskDetailView: View {
     }
 
     @ViewBuilder private func primaryAction(_ task: TaskItem, _ project: Project) -> some View {
-        let pullRequest = model.pullRequests[taskID]
+        let pullRequest = model.pullRequest(taskID: taskID)
         if task.status == .completed, menu.unchanged {
             // Nothing to merge: closing it is all that's left.
             Button("Archive", action: archive)
@@ -594,7 +597,7 @@ struct TaskDetailView: View {
                 .disabled(isMerging)
             } else {
                 // Without a remote there is nowhere to open a pull request: merging stays the main action.
-                let opensPR = (project.opensPullRequests || pullRequest != nil) && model.pushStates[project.id]?.remote != nil
+                let opensPR = (project.opensPullRequests || pullRequest != nil) && model.pushState(projectID: project.id)?.remote != nil
                 SplitButton(prominent: true, action: opensPR ? openPullRequest : merge) {
                     Text(opensPR ? "Open Pull Request" : mergeTitle)
                 } menu: {
@@ -645,7 +648,7 @@ struct TaskDetailView: View {
         Task {
             defer { isMerging = false }
             // Its squashed commit is on the base now: without it, the new pull request repeats all of that work.
-            if model.pullRequests[taskID]?.state == .merged {
+            if model.pullRequest(taskID: taskID)?.state == .merged {
                 syncConflicts = await model.syncBase(taskID: taskID)
                 guard syncConflicts.isEmpty else { return }
             }
@@ -674,7 +677,7 @@ struct TaskDetailView: View {
         .help("The branch this task merges into")
         Button("Merge in latest from base branch") { Task { syncConflicts = await model.syncBase(taskID: taskID) } }
             .help("Merge the latest \(base) into this task")
-        if let remote = model.pushStates[project.id]?.remote {
+        if let remote = model.pushState(projectID: project.id)?.remote {
             Button("Push Task Branch") { Task { await model.pushBranch(taskID: taskID) } }
                 .help("Push \(task.branch) to \(remote)")
         }

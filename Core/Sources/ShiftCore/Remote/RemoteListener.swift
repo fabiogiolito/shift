@@ -43,6 +43,18 @@ public final class RemoteListener: @unchecked Sendable {
 
     var tailnetPort: Int? { Self.readPort(tailnetPortFile) }
 
+    /// `<SHIFT_HOME>/machine-id`: which Mac this is, to the phones and Macs paired with it. Made the first time.
+    lazy var machineID: UUID = {
+        let file = home.appendingPathComponent("machine-id")
+        if let text = try? String(contentsOf: file, encoding: .utf8), let id = UUID(uuidString: text.trimmingCharacters(in: .whitespacesAndNewlines)) {
+            return id
+        }
+        let id = UUID()
+        try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        try? id.uuidString.write(to: file, atomically: true, encoding: .utf8)
+        return id
+    }()
+
     private static func readPort(_ file: URL) -> Int? {
         (try? String(contentsOf: file, encoding: .utf8)).flatMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
     }

@@ -16,6 +16,9 @@ struct SettingsView: View {
             PairedDevicesView()
                 .tabItem { Label("Devices", systemImage: "iphone") }
                 .tag("devices")
+            ComputersView()
+                .tabItem { Label("Computers", systemImage: "desktopcomputer") }
+                .tag("computers")
         }
     }
 }

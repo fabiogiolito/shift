@@ -17,13 +17,18 @@ struct ProjectBar: View {
     @State private var showingUsage = false
 
     var body: some View {
+        let machine = model.machineName(of: project.id)
         HStack(spacing: 0) {
-            newTaskSide
+            Group {
+                // Another Mac's project: its folder and settings are there.
+                if let machine { Label("On \(machine)", systemImage: "desktopcomputer").lineLimit(1) } else { newTaskSide }
+            }
                 .padding(.horizontal, 12)
                 .frame(width: listWidth, alignment: .leading)
             Divider()
             agentSide
                 .padding(.horizontal, 12)
+                .disabled(machine != nil)
         }
         .menuStyle(.borderlessButton)
         .labelStyle(.titleAndIcon)
@@ -32,7 +37,7 @@ struct ProjectBar: View {
         .frame(height: Self.height)
         .background(.bar)
         .sheet(isPresented: $showingSettings) { ProjectSettingsView(projectID: project.id) }
-        .focusedSceneValue(\.openProjectSettings) { showingSettings = true }
+        .focusedSceneValue(\.openProjectSettings, model.machineName(of: project.id) == nil ? { showingSettings = true } : nil)
     }
 
     private var newTaskSide: some View {
