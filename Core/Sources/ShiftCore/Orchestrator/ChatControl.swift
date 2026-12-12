@@ -166,7 +166,7 @@ extension AppModel {
             guard task.status != .working, !task.status.isClosed else {
                 throw Refusal("Task \(task.id) is \(task.status.rawValue). Merge a task once it has stopped working.")
             }
-            let note = await collectingError { await merge(taskID: task.id) }
+            let note = await collectingError { await merge(taskID: task.id, tellsChat: false) }
             switch self.task(task.id)?.status {
             case .merged:
                 return ["Merged task \(task.id) into \(baseName(task)).", note]
