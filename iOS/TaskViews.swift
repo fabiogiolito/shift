@@ -77,8 +77,14 @@ private struct WaitingForMac: View {
             EmptyState("Your Mac Refused This iPhone", systemImage: "lock.laptopcomputer",
                        description: Text("If you revoked it in Shift > Settings > Devices, forget this Mac from the menu and pair again."))
         case .offline:
-            EmptyState("Can't Reach Your Mac", systemImage: "laptopcomputer.slash",
-                       description: Text("Make sure your Mac is awake with Shift open, and Tailscale is on, on both devices. Trying again…"))
+            EmptyState(title: "Can't Reach Your Mac", systemImage: "laptopcomputer.slash",
+                       description: Text("Make sure your Mac is awake with Shift open, and Tailscale is on, on both devices.")) {
+                // Its own paragraph, balanced apart from the first.
+                BalancedText {
+                    Text("Shift connects automatically when your Mac comes online.")
+                        .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
+            }
         case .connecting, .online:
             EmptyState(title: "Connecting to Your Mac", systemImage: "macbook.and.iphone",
                        description: Text("Your projects and tasks will show up here.")) {

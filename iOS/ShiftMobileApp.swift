@@ -231,9 +231,11 @@ private struct PairingView: View {
                     Image(systemName: "macbook.and.iphone")
                         .font(.system(size: 72, weight: .light))
                         .foregroundStyle(.tint)
-                    Text("Connect to your Mac")
-                        .font(.largeTitle.bold())
-                        .multilineTextAlignment(.center)
+                    BalancedText {
+                        Text("Connect to your Mac")
+                            .font(.largeTitle.bold())
+                            .multilineTextAlignment(.center)
+                    }
                     VStack(alignment: .leading, spacing: 16) {
                         step("1.circle.fill", "Install **Tailscale** on your Mac and this iPhone, and sign in to the same account on both. It's free.")
                         step("2.circle.fill", "On your Mac, open Shift, then **Settings > Devices** and click **Pair iPhone**.")
