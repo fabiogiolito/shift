@@ -6,20 +6,22 @@ import Foundation
 
 extension AppModel {
     public func plan(_ id: Plan.ID) -> Plan? {
-        plans.first { $0.id == id }
+        plans.first { $0.id == id } ?? peers.lazy.compactMap { $0.state.plans?.first { $0.id == id } }.first
     }
 
     /// Newest first.
     public func plans(in projectID: Project.ID) -> [Plan] {
-        plans.filter { $0.projectID == projectID }.sorted { $0.createdAt > $1.createdAt }
+        ((peer(forProject: projectID).map { $0.state.plans ?? [] }) ?? plans).filter { $0.projectID == projectID }
+            .sorted { $0.createdAt > $1.createdAt }
     }
 
     /// The agent is writing it.
-    public func isWriting(planID: Plan.ID) -> Bool { planActivity[planID] != nil }
+    public func isWriting(planID: Plan.ID) -> Bool { planActivity(planID: planID) != nil }
 
     /// `/plan <idea>`: a new document, drafted by the agent from the idea. No idea: a blank one for the user to write.
     @discardableResult
     public func createPlan(projectID: Project.ID, idea: String, attachments: [String] = [], createdBy: TaskItem.ID? = nil) -> Plan.ID? {
+        if routed(attachments: attachments, { .createPlan(projectID: projectID, idea: idea, attachments: $0) }) { return nil }
         let idea = idea.trimmingCharacters(in: .whitespacesAndNewlines)
         guard services != nil, let project = project(projectID) else { return nil }
         let drafts = !idea.isEmpty || !attachments.isEmpty
@@ -44,12 +46,20 @@ extension AppModel {
     }
 
     /// The document as it is on disk now. Empty if it's gone.
+    /// `planText`, from the Mac the plan is on.
+    public func loadPlanText(_ id: Plan.ID) async -> String {
+        guard let peer = peers.first(where: { $0.owns(.planText(planID: id)) }) else { return planText(id) }
+        guard case .text(let text)? = await peer.perform(.planText(planID: id)).0 else { return "" }
+        return text
+    }
+
     public func planText(_ id: Plan.ID) -> String {
         plan(id).flatMap { try? String(contentsOf: $0.url, encoding: .utf8) } ?? ""
     }
 
     /// The user's edits. Not while the agent writes: it would overwrite them, or they its work.
     public func savePlanText(_ id: Plan.ID, _ text: String) {
+        if routed(.savePlanText(planID: id, text: text)) { return }
         guard let plan = plan(id), !isWriting(planID: id), text != planText(id) else { return }
         do {
             try Data(text.utf8).write(to: plan.url, options: .atomic)
@@ -62,6 +72,7 @@ extension AppModel {
 
     /// The Prompt button: the agent changes the document as asked, in the same session. `/tag a, b` tags the plan instead.
     public func revisePlan(_ id: Plan.ID, text: String, attachments: [String] = []) {
+        if routed(attachments: attachments, { .revisePlan(planID: id, text: text, attachments: $0) }) { return }
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if let list = Self.command("tag", text) { return addTags(planID: id, list) }
         guard plan(id) != nil, !isWriting(planID: id), !text.isEmpty || !attachments.isEmpty else { return }
@@ -75,12 +86,14 @@ extension AppModel {
 
     /// What the agent wrote so far stays.
     public func stopPlan(_ id: Plan.ID) {
+        if routed(.stopPlan(planID: id)) { return }
         planRuns.removeValue(forKey: id)?.task.cancel()
         planActivity[id] = nil
     }
 
     /// Its file goes to the Trash.
     public func deletePlan(_ id: Plan.ID) {
+        if routed(.deletePlan(planID: id)) { return }
         guard let plan = plan(id) else { return }
         stopPlan(id)
         try? FileManager.default.trashItem(at: plan.url, resultingItemURL: nil)
@@ -94,6 +107,10 @@ extension AppModel {
     /// it to its branch: left in the project's folder, it would stop the task's merge there.
     @discardableResult
     public func approvePlan(_ id: Plan.ID) async -> TaskItem.ID? {
+        if let peer = peer(for: .approvePlan(planID: id)) {
+            guard case .taskID(let taskID)? = await send(.approvePlan(planID: id), to: peer) else { return nil }
+            return taskID
+        }
         guard let services, let plan = plan(id), let project = project(plan.projectID), !isWriting(planID: id) else { return nil }
         let text = planText(id)
         let title = Plan.title(of: text) ?? plan.title

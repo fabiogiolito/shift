@@ -8,7 +8,8 @@ import Foundation
 public enum Wire {
     /// Say what you speak; never refuse a peer over it. Bump it when a peer may want to adapt to the difference.
     /// 2: knows the `archived` task status. A Mac sends a peer that hasn't said so archived tasks as merged.
-    public static let version = 2
+    /// 3: a Mac's hello says which Mac it is, and Macs connect to other Macs as phones do.
+    public static let version = 3
     public static let socketPath = "/ws"
     /// POST an image's bytes here, `?name=photo.jpg`. The reply is `AttachmentUploaded`.
     /// GET one back, `?name=` the last component of its path.
@@ -159,7 +160,9 @@ public struct AttachmentUploaded: Codable, Equatable, Sendable {
 // MARK: - Mac to phone
 
 public enum ServerMessage: Codable, Equatable, Sendable {
-    case hello(version: Int)
+    /// `machine`: the Mac's own ID, `<SHIFT_HOME>/machine-id`, the same on every launch. `name`: what the Mac is called.
+    /// Nil from a Mac before Wire 3.
+    case hello(version: Int, machine: UUID? = nil, name: String? = nil)
     case snapshot(RemoteSnapshot)
     // Whole entities that changed. See `RemoteSnapshot.changes(since:)`.
     case projects([Project])
@@ -356,4 +359,169 @@ extension RemoteSnapshot {
         }
         return try? decoder.decode(RemoteSnapshot.self, from: data)
     }
+}
+
+// MARK: - Several Macs
+
+extension RemoteCommand {
+    /// What a command is about: which Mac it goes to, when there are several.
+    public enum Subject: Equatable, Sendable {
+        case task(Int), project(UUID), schedule(UUID), plan(UUID), log(AgentLog)
+    }
+
+    public var subject: Subject {
+        switch self {
+        case .createTask(let id, _, _, _, _), .push(let id), .sendChat(let id, _, _), .answerChatApproval(let id, _), .stopChat(let id),
+             .newChat(let id), .baseServerURL(let id), .branches(let id), .pull(let id), .fixPullConflict(let id),
+             .projectIcon(let id), .searchTasks(let id, _), .createPlan(let id, _, _):
+            .project(id)
+        case .sendPrompt(let id, _, _), .answerApproval(let id, _), .stop(let id), .resume(let id), .rename(let id, _), .merge(let id),
+             .delete(let id), .archive(let id), .addTags(let id, _), .removeTag(let id, _), .resolveConflict(let id),
+             .conflictedFiles(let id), .pushBranch(let id), .pullRequestURL(let id), .loadChanges(let id), .loadDiff(let id),
+             .restartServer(let id), .serverLog(let id), .build(let id, _), .buildLog(let id, _), .changeBase(let id, _),
+             .syncBase(let id), .fixSyncConflict(let id):
+            .task(id)
+        case .runScheduleNow(let id), .setSchedulePaused(let id, _), .saveScheduleDraft(let id), .discardScheduleDraft(let id):
+            .schedule(id)
+        case .planText(let id), .savePlanText(let id, _), .revisePlan(let id, _, _), .stopPlan(let id), .deletePlan(let id),
+             .approvePlan(let id), .addPlanTags(let id, _), .removePlanTag(let id, _):
+            .plan(id)
+        case .logBytes(let log, _, _): .log(log)
+        }
+    }
+
+    /// The same command, with its task ID (if it has one) changed by `change`.
+    public func mapTaskID(_ change: (Int) -> Int) -> RemoteCommand {
+        switch self {
+        case .sendPrompt(let id, let text, let attachments): .sendPrompt(taskID: change(id), text: text, attachments: attachments)
+        case .answerApproval(let id, let allow): .answerApproval(taskID: change(id), allow: allow)
+        case .stop(let id): .stop(taskID: change(id))
+        case .resume(let id): .resume(taskID: change(id))
+        case .rename(let id, let title): .rename(taskID: change(id), title: title)
+        case .merge(let id): .merge(taskID: change(id))
+        case .delete(let id): .delete(taskID: change(id))
+        case .archive(let id): .archive(taskID: change(id))
+        case .addTags(let id, let tags): .addTags(taskID: change(id), tags: tags)
+        case .removeTag(let id, let tag): .removeTag(taskID: change(id), tag: tag)
+        case .resolveConflict(let id): .resolveConflict(taskID: change(id))
+        case .conflictedFiles(let id): .conflictedFiles(taskID: change(id))
+        case .pushBranch(let id): .pushBranch(taskID: change(id))
+        case .pullRequestURL(let id): .pullRequestURL(taskID: change(id))
+        case .loadChanges(let id): .loadChanges(taskID: change(id))
+        case .loadDiff(let id): .loadDiff(taskID: change(id))
+        case .restartServer(let id): .restartServer(taskID: change(id))
+        case .serverLog(let id): .serverLog(taskID: change(id))
+        case .build(let id, let target): .build(taskID: change(id), target: target)
+        case .buildLog(let id, let target): .buildLog(taskID: change(id), target: target)
+        case .changeBase(let id, let base): .changeBase(taskID: change(id), to: base)
+        case .syncBase(let id): .syncBase(taskID: change(id))
+        case .fixSyncConflict(let id): .fixSyncConflict(taskID: change(id))
+        case .logBytes(.task(let id), let before, let length): .logBytes(log: .task(change(id)), before: before, length: length)
+        default: self
+        }
+    }
+
+    /// Its task ID, if it has one.
+    public var taskID: Int? {
+        switch subject {
+        case .task(let id), .log(.task(let id)): id
+        default: nil
+        }
+    }
+}
+
+/// A Mac's task IDs are its own, from 3001 up, so two Macs have the same ones. A client turns each into an ID of its
+/// own, negative, and back again in what it sends: views keep using `TaskItem.ID`, and `id < 0` means another Mac's.
+/// Each map has a block of its own: a Mac's ID plus the block's start, which keeps its tasks in their order.
+/// New on each launch.
+@MainActor
+public struct TaskIDMap {
+    /// Room for each Mac's IDs: far more tasks than one will ever have.
+    nonisolated static let blockSize = 1 << 40
+    /// Shared by every map in the process, so no two Macs' tasks get the same one. Below the Mac's selection IDs for
+    /// the chat (-1), schedules and plans (`UUID.selectionID`, down to -2 - 2^56), so none is ever a task's.
+    private static var nextBlock = -(1 << 57)
+
+    private let start: Int
+
+    public init() {
+        Self.nextBlock -= Self.blockSize
+        start = Self.nextBlock
+    }
+
+    public func local(_ remote: Int) -> Int { start + remote }
+
+    /// An ID from another block stays as it is, and a Mac refuses it for being negative.
+    public func remote(_ local: Int) -> Int { (start..<start + Self.blockSize).contains(local) ? local - start : local }
+
+    public func mapIn(_ message: ServerMessage) -> ServerMessage {
+        switch message {
+        case .snapshot(let snapshot): .snapshot(mapIn(snapshot))
+        case .task(let task): .task(mapIn(task))
+        case .taskRemoved(let id): .taskRemoved(local(id))
+        case .pullRequest(let id, let pullRequest): .pullRequest(taskID: local(id), pullRequest)
+        case .build(let key, let state): .build(BuildKey(taskID: local(key.taskID), targetID: key.targetID), state)
+        case .schedules(let schedules): .schedules(schedules.map { mapIn($0) })
+        case .scheduleDraft(let draft): .scheduleDraft(draft.map { mapIn($0) })
+        case .plans(let plans): .plans(plans.map { mapIn($0) })
+        case .reply(let id, let result, let error): .reply(id: id, result: result.map { mapIn($0) }, error: error)
+        case .log(let log, let offset, let data): .log(mapIn(log), offset: offset, data: data)
+        default: message
+        }
+    }
+
+    public func mapIn(_ snapshot: RemoteSnapshot) -> RemoteSnapshot {
+        var snapshot = snapshot
+        snapshot.tasks = snapshot.tasks.map { mapIn($0) }
+        snapshot.pullRequests = Dictionary(snapshot.pullRequests.map { (local($0.key), $0.value) }, uniquingKeysWith: { $1 })
+        snapshot.builds = Dictionary(snapshot.builds.map { (BuildKey(taskID: local($0.key.taskID), targetID: $0.key.targetID), $0.value) },
+                                     uniquingKeysWith: { $1 })
+        snapshot.schedules = snapshot.schedules?.map { mapIn($0) }
+        snapshot.scheduleDraft = snapshot.scheduleDraft.map { mapIn($0) }
+        snapshot.plans = snapshot.plans?.map { mapIn($0) }
+        return snapshot
+    }
+
+    func mapIn(_ task: TaskItem) -> TaskItem {
+        var task = task
+        task.id = local(task.id)
+        task.createdBy = task.createdBy.map { local($0) }
+        return task
+    }
+
+    func mapIn(_ schedule: Schedule) -> Schedule {
+        var schedule = schedule
+        schedule.createdBy = schedule.createdBy.map { local($0) }
+        for index in schedule.runs.indices { schedule.runs[index].taskID = schedule.runs[index].taskID.map { local($0) } }
+        return schedule
+    }
+
+    func mapIn(_ plan: Plan) -> Plan {
+        var plan = plan
+        plan.createdBy = plan.createdBy.map { local($0) }
+        return plan
+    }
+
+    func mapIn(_ result: RemoteResult) -> RemoteResult {
+        switch result {
+        case .taskID(let id): .taskID(id.map { local($0) })
+        case .taskIDs(let ids): .taskIDs(ids.map { local($0) })
+        default: result
+        }
+    }
+
+    func mapIn(_ log: AgentLog) -> AgentLog {
+        if case .task(let id) = log { .task(local(id)) } else { log }
+    }
+
+    public func mapOut(_ command: RemoteCommand) -> RemoteCommand { command.mapTaskID(remote) }
+
+    public func mapOut(_ log: AgentLog) -> AgentLog {
+        if case .task(let id) = log { .task(remote(id)) } else { log }
+    }
+}
+
+extension TaskItem {
+    /// What the task is called by number: its ID on its own Mac.
+    public var number: Int { id < -(1 << 57) ? (id % TaskIDMap.blockSize + TaskIDMap.blockSize) % TaskIDMap.blockSize : id }
 }

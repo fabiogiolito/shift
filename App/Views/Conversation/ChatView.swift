@@ -41,6 +41,8 @@ struct ChatView: View {
     @State private var confirmingNew = false
     /// Scrolled back from the newest message: shows the button that jumps down.
     @State private var scrolledUp = false
+    /// At the newest message: what arrives scrolls into view. Scrolled back even a little, the text holds still.
+    @State private var following = true
 
     private let bottom = "bottom"
 
@@ -51,7 +53,7 @@ struct ChatView: View {
 
     var body: some View {
         let chat = model.chat(projectID: project.id)
-        let replying = model.replyingChats.contains(project.id)
+        let replying = model.isReplying(projectID: project.id)
         ScrollViewReader { proxy in
             ScrollView {
                 // Lazy, and anchored at the bottom: only the turns in view are built, newest first. A long chat's
@@ -73,15 +75,22 @@ struct ChatView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(TaskDetailView.margin)
             }
-            .defaultScrollAnchor(.bottom)
+            // Opens on the newest message, but growth doesn't pull the view: following does that, only at the bottom.
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
             // On send, and again once the bar grows its "Working…" row, after the safe area takes it in.
             .onChange(of: chat?.prompts.count) { scrollDown(proxy) }
             .onChange(of: replying) { if replying { scrollDown(proxy) } }
-            // Follows the reply as it arrives, unless scrolled back to read.
-            .onChange(of: turns) { if !scrolledUp { scrollDown(proxy) } }
-            .onScrollGeometryChange(for: Bool.self) { geo in
-                geo.contentSize.height - geo.visibleRect.maxY > 100
-            } action: { scrolledUp = $1 }
+            // Follows the reply as it arrives, unless scrolled back to read. Growing doesn't count as scrolling back.
+            .onScrollGeometryChange(for: [CGFloat].self) { geo in
+                [geo.contentSize.height, geo.contentSize.height + geo.contentInsets.bottom - geo.visibleRect.maxY]
+            } action: { old, new in
+                if following && new[0] > old[0] {
+                    scrollDown(proxy)
+                } else {
+                    following = new[1] < 20
+                    scrolledUp = new[1] > 100
+                }
+            }
             .overlay(alignment: .bottom) {
                 if scrolledUp {
                     Button("Scroll to Bottom", systemImage: "arrow.down") {
@@ -145,11 +154,12 @@ struct ChatView: View {
             }
         }
         // The project's folder and its base branch's server, for ⇧⌘T, ⇧⌘E, ⇧⌘O, ⌘R and ⇧⌘C.
-        .focusedSceneValue(\.openInTerminal, OpenInMenu.terminal().map { terminal in {
+        // Not for another Mac's project: its folder is there.
+        .focusedSceneValue(\.openInTerminal, model.machineName(of: project.id) != nil ? nil : OpenInMenu.terminal().map { terminal in {
             ExternalApps().open(project.repoURL, withApp: terminal)
         } })
-        .focusedSceneValue(\.openInFinder) { ExternalApps().open(project.repoURL, in: .finder) }
-        .focusedSceneValue(\.openInEditor, OpenInMenu.editor().map { editor in
+        .focusedSceneValue(\.openInFinder, model.machineName(of: project.id) != nil ? nil : { ExternalApps().open(project.repoURL, in: .finder) })
+        .focusedSceneValue(\.openInEditor, model.machineName(of: project.id) != nil ? nil : OpenInMenu.editor().map { editor in
             TitledAction(title: "Open in \(ExternalApps().name(of: editor))") { ExternalApps().open(project.repoURL, withApp: editor) }
         })
         .focusedSceneValue(\.openPreview, project.isApp ? nil : TitledAction(title: "Open \(project.baseBranch) in Browser") {

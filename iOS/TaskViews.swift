@@ -6,12 +6,12 @@ import SwiftUI
 struct ProjectsView: View {
     @Environment(RemoteModel.self) private var model
     @Binding var selection: UUID?
-    @State private var confirmingForget = false
+    @State private var showsMacs = false
 
     var body: some View {
         Group {
             if !model.hasState {
-                ProgressView()
+                WaitingForMac()
             } else if model.state.projects.isEmpty {
                 EmptyState("No Projects", systemImage: "folder", description: Text("Add a project in Shift on your Mac."))
             } else {
@@ -42,27 +42,54 @@ struct ProjectsView: View {
                                         .alignmentGuide(.firstLineCenter) { $0[VerticalAlignment.center] }
                                     Text(Project.summary(of: tasks)).font(.subheadline)
                                         .runningShimmer(tasks.contains { $0.status == .working })
+                                    if let machine = model.machineName(projectID: project.id) {
+                                        Text(model.link(projectID: project.id) == .online ? machine : "\(machine) is offline")
+                                            .font(.footnote).foregroundStyle(.secondary)
+                                    }
                                 }
                                 .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                             }
                         }
                     }
-                    .task(id: model.link) { await model.loadIcon(projectID: project.id) }
+                    .opacity(model.link(projectID: project.id) == .online ? 1 : 0.5)
+                    .task(id: model.link(projectID: project.id)) { await model.loadIcon(projectID: project.id) }
                 }
                 // Same room under the large title as the task list.
                 .contentMargins(.top, 16, for: .scrollContent)
             }
         }
-        .navigationTitle("Projects")
+        // None while waiting for the Mac: the message is the whole screen.
+        .navigationTitle(model.hasState ? "Projects" : "")
         .toolbar {
-            Menu("More", systemImage: "ellipsis") {
-                Button("Forget This Mac", role: .destructive) { confirmingForget = true }
-            }
+            Button("Macs", systemImage: "desktopcomputer") { showsMacs = true }
         }
-        .confirmationDialog("Forget this Mac?", isPresented: $confirmingForget) {
-            Button("Forget", role: .destructive) { model.forget() }
-        } message: {
-            Text("To connect again you'll need a new code from Shift on your Mac.")
+        .sheet(isPresented: $showsMacs) { MacsView() }
+    }
+}
+
+/// Before the first snapshot: what the phone is doing about the Mac, and what to check when it can't reach it.
+private struct WaitingForMac: View {
+    @Environment(RemoteModel.self) private var model
+
+    var body: some View {
+        switch model.link {
+        case .refused:
+            EmptyState("Your Mac Refused This iPhone", systemImage: "lock.laptopcomputer",
+                       description: Text("If you revoked it in Shift > Settings > Devices, forget this Mac from the menu and pair again."))
+        case .offline:
+            EmptyState(title: "Can't Reach Your Mac", systemImage: "laptopcomputer.slash",
+                       description: Text("Make sure your Mac is awake with Shift open, and Tailscale is on, on both devices.")) {
+                // Its own paragraph, balanced apart from the first.
+                BalancedText {
+                    Text("Shift connects automatically when your Mac comes online.")
+                        .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
+            }
+        case .connecting, .online:
+            EmptyState(title: "Connecting to Your Mac", systemImage: "macbook.and.iphone",
+                       description: Text("Your projects and tasks will show up here.")) {
+                ProgressView()
+            }
         }
     }
 }
@@ -276,7 +303,8 @@ struct ChatView: View {
                 .padding()
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .defaultScrollAnchor(.bottom)
+        // Only on open: anchored at the bottom, growth would move the text while scrolled back to read it.
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
         .scrollPosition($scroll)
         // On send, the new message and "Working…" in view.
         .onChange(of: chat?.prompts.count) { withAnimation { scroll.scrollTo(edge: .bottom) } }
@@ -300,7 +328,8 @@ struct ChatView: View {
             if !scrolledUp && new[0] > old[0] {
                 scroll.scrollTo(edge: .bottom)
             } else {
-                scrolledUp = new[1] > 100
+                // Even a little: scrolled back to read what's arriving, it holds still.
+                scrolledUp = new[1] > 20
             }
         }
         .scrollDismissesKeyboard(.interactively)
@@ -311,7 +340,7 @@ struct ChatView: View {
             }
         }
         .safeAreaBar(edge: .bottom) {
-            PromptBar(placeholder: "Ask or tell the agent anything…", commands: [.task, .schedule]) {
+            PromptBar(placeholder: "Ask or tell the agent anything…", commands: [.task, .schedule], projectID: project.id) {
                 await model.sendChat(projectID: project.id, text: $0, attachments: $1)
             }
         }
@@ -330,7 +359,7 @@ struct ChatView: View {
         }
         // A first message and New Chat both change which log this is.
         .task(id: chat?.id) {
-            stream = chat.map { model.openLog(.chat($0.id), agent: $0.agent ?? project.defaultAgent, fromEnd: true) }
+            stream = chat.flatMap { model.openLog(.chat($0.id), agent: $0.agent ?? project.defaultAgent, fromEnd: true) }
         }
         .onChange(of: chat?.id) { old, _ in
             if let old { model.closeLog(.chat(old)) }
@@ -395,7 +424,7 @@ private struct NewTaskView: View {
             Color.clear
                 .safeAreaBar(edge: .bottom) {
                     PromptBar(placeholder: "What should it do?", focusesOnAppear: true, commands: [.plan, .schedule],
-                              accessory: AnyView(branchMenu)) { text, attachments in
+                              accessory: AnyView(branchMenu), projectID: projectID) { text, attachments in
                         // As on the Mac: a plan to review before any task, drafted from the idea; blank without one.
                         if let idea = Prompt.command("plan", text) {
                             planID = await model.createPlan(projectID: projectID, idea: idea, attachments: attachments)
@@ -640,7 +669,7 @@ struct TaskDetailView: View {
                     ResponsePanel(task: task, maxHeight: height * 0.5)
                         .id([task.question, task.blockedReason])
                 } else if !task.status.isClosed {
-                    PromptBar { await model.sendPrompt(taskID: taskID, text: $0, attachments: $1) }
+                    PromptBar(projectID: task.projectID) { await model.sendPrompt(taskID: taskID, text: $0, attachments: $1) }
                 }
             }
             // Measured outside the bottom bar, as on the Mac.
@@ -789,7 +818,7 @@ private struct ResponsePanel: View {
     }
 
     private var answerField: some View {
-        PromptBar(placeholder: placeholder, focusesOnAppear: !options.isEmpty, inset: false) {
+        PromptBar(placeholder: placeholder, focusesOnAppear: !options.isEmpty, inset: false, projectID: task.projectID) {
             await model.sendPrompt(taskID: task.id, text: $0, attachments: $1)
         }
     }
@@ -825,6 +854,8 @@ struct PromptBar: View {
     var commands: [PromptCommand] = []
     /// Beside Send. With one, the text has the full width and the buttons go on a row under it.
     var accessory: AnyView?
+    /// Whose Mac attachments are sent to.
+    var projectID: UUID?
     /// False if it didn't go through: what was written stays.
     let onSend: (_ text: String, _ attachments: [String]) async -> Bool
     @State private var text = ""
@@ -996,12 +1027,12 @@ struct PromptBar: View {
                 var paths: [String] = []
                 for image in images {
                     if let file = image.file {
-                        paths.append(try await model.upload(file.data, name: file.name))
+                        paths.append(try await model.upload(file.data, name: file.name, projectID: projectID))
                         continue
                     }
                     // JPEG whatever the library holds: agents can't read HEIC.
                     guard let jpeg = image.image?.jpegData(compressionQuality: 0.8) else { continue }
-                    paths.append(try await model.upload(jpeg, name: "photo.jpg"))
+                    paths.append(try await model.upload(jpeg, name: "photo.jpg", projectID: projectID))
                 }
                 if await onSend(text, paths) {
                     text = ""

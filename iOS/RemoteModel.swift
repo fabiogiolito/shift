@@ -5,36 +5,25 @@ import ShiftProtocol
 import UIKit
 import UserNotifications
 
-/// The Mac's live state as far as the phone knows, and its methods sent to the Mac as commands. A copy of the parts of
-/// `AppModel` the views read: nothing is stored, and with the Mac away nothing can be done.
+/// The Macs' live state as far as the phone knows, and their methods sent to them as commands. A copy of the parts of
+/// `AppModel` the views read: nothing is stored, and with a Mac away nothing can be done with its projects.
+/// One `ShiftClient` per paired Mac; the views read them merged, as if they were one.
 @MainActor
 @Observable
 final class RemoteModel {
-    enum Link: Equatable {
-        case connecting, online, offline
-        /// The Mac said no: this phone was revoked, or the Mac doesn't know yet who owns it.
-        case refused
-    }
+    typealias Link = ShiftClient.Link
 
-    private(set) var state = RemoteSnapshot()
-    private(set) var link = Link.connecting
-    /// A snapshot arrived at least once since pairing, so `state` means something.
-    private(set) var hasState = false
-    private(set) var pairing: Pairing?
-    /// Showing the sample projects in `Demo.json`, with no Mac: for App Review, and to look around before pairing.
+    private(set) var clients: [ShiftClient] = []
+    /// The sample projects in `Demo.json`, shown with no Mac: for App Review, and to look around before pairing.
     /// Nothing is sent anywhere. Not kept: the next launch is back to pairing.
-    private(set) var isDemo = false
-    /// A link opened from the Mac's QR code, until the user agrees to it.
+    private var demo: RemoteSnapshot?
+    var isDemo: Bool { demo != nil }
+    /// A link opened from a Mac's QR code, until the user agrees to it.
     var proposedPairing: Pairing?
     var lastError: String?
     /// Each project's icon, once asked for. nil inside: it has none.
     private(set) var projectIcons: [UUID: UIImage?] = [:]
 
-    @ObservationIgnored private var run: Task<Void, Never>?
-    @ObservationIgnored private var socket: URLSessionWebSocketTask?
-    @ObservationIgnored private var nextID = 1
-    @ObservationIgnored private var waiting: [Int: CheckedContinuation<(RemoteResult?, String?), Never>] = [:]
-    @ObservationIgnored private var streams: [AgentLog: LogStream] = [:]
     /// A screenshot never changes once taken.
     @ObservationIgnored private var screenshots: [UUID: UIImage] = [:]
     @ObservationIgnored private var attachmentImages: [String: UIImage] = [:]
@@ -46,16 +35,70 @@ final class RemoteModel {
         notifier.onOpen = { [weak self] in self?.openedTask = $0 }
         #if DEBUG
         // Screenshots for the App Store (scripts/ios-screenshots.sh).
-        if ProcessInfo.processInfo.environment["SHIFT_DEMO"] != nil { startDemo(); return }
+        if ProcessInfo.processInfo.environment["SHIFT_DEMO"] != nil {
+            startDemo()
+            return
+        }
         // scripts/build.sh launches a simulator build at its own Mac build, with no pairing.
         if let server = ProcessInfo.processInfo.environment["SHIFT_SERVER"], let direct = Pairing(shiftServer: server) {
-            pairing = direct
-            connect()
+            add(direct)
             return
         }
         #endif
-        pairing = Keychain.load()
-        if pairing != nil { connect() }
+        Keychain.load().forEach { add($0) }
+    }
+
+    var isPaired: Bool { !clients.isEmpty }
+
+    /// Every Mac's state as one, as the views read it.
+    /// ponytail: merged on every read; cache it if many Macs with many tasks ever make the phone slow.
+    var state: RemoteSnapshot {
+        if let demo { return demo }
+        guard clients.count > 1 else { return clients.first?.state ?? RemoteSnapshot() }
+        var merged = RemoteSnapshot()
+        for state in clients.map(\.state) {
+            merged.projects += state.projects
+            merged.tasks += state.tasks
+            merged.chats += state.chats
+            merged.pullRequests.merge(state.pullRequests) { $1 }
+            merged.builds.merge(state.builds) { $1 }
+            merged.usage.merge(state.usage) { $1 }
+            merged.chatApprovals.merge(state.chatApprovals) { $1 }
+            merged.replyingChats.formUnion(state.replyingChats)
+            if state.isOffline == true { merged.isOffline = true }
+            merged.schedules = (merged.schedules ?? []) + (state.schedules ?? [])
+            merged.scheduleDraft = merged.scheduleDraft ?? state.scheduleDraft
+            merged.pushStates = (merged.pushStates ?? [:]).merging(state.pushStates ?? [:]) { $1 }
+            merged.plans = (merged.plans ?? []) + (state.plans ?? [])
+            merged.planActivity = (merged.planActivity ?? [:]).merging(state.planActivity ?? [:]) { $1 }
+        }
+        return merged
+    }
+
+    /// A snapshot arrived from at least one Mac.
+    var hasState: Bool { isDemo || clients.contains(where: \.hasState) }
+
+    /// All the Macs together: online if any is, refused or offline only if every one is.
+    var link: Link {
+        // Online, so its buttons work; `perform` answers them.
+        if isDemo { return .online }
+        let links = clients.map(\.link)
+        if links.contains(.online) { return .online }
+        if links.contains(.connecting) { return .connecting }
+        if !links.isEmpty, links.allSatisfy({ $0 == .refused }) { return .refused }
+        return .offline
+    }
+
+    /// The Mac that has the project.
+    func client(projectID: UUID) -> ShiftClient? { clients.first { $0.state.projects.contains { $0.id == projectID } } }
+
+    /// The project's Mac's link.
+    func link(projectID: UUID) -> Link { client(projectID: projectID)?.link ?? link }
+
+    /// The project's Mac's name, with more than one Mac paired.
+    func machineName(projectID: UUID) -> String? {
+        guard clients.count > 1 else { return nil }
+        return client(projectID: projectID)?.displayName
     }
 
     /// Set on launch: shows banners with the app open too, as the Mac does. Asks for permission only from
@@ -66,7 +109,7 @@ final class RemoteModel {
 
     func checkNotifications() async {
         let undecided = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .notDetermined
-        offersNotifications = undecided && pairing != nil && !UserDefaults.standard.bool(forKey: "notificationsDeclined")
+        offersNotifications = undecided && isPaired && !UserDefaults.standard.bool(forKey: "notificationsDeclined")
     }
 
     func allowNotifications() async {
@@ -85,166 +128,86 @@ final class RemoteModel {
         if let pairing = Pairing(link: url) { proposedPairing = pairing } else { lastError = "That isn't a pairing code from Shift." }
     }
 
+    /// Adds the Mac, beside the others. Once it says which Mac it is, one already paired with that's still working is
+    /// kept instead; one that was refused (revoked) is replaced.
     func pair(_ new: Pairing) {
-        Keychain.save(new)
-        reset(to: new)
-        connect()
+        demo = nil
+        clients.filter { $0.pairing.server == new.server }.forEach(forget)
+        let client = add(new)
+        save()
+        Task { [weak self, weak client] in
+            for _ in 0..<100 where client?.machine == nil && client?.link != .refused { try? await Task.sleep(for: .milliseconds(100)) }
+            guard let self, let client, let machine = client.machine else { return }
+            for other in self.clients where other !== client && other.machine == machine {
+                if other.link == .refused {
+                    self.forget(other)
+                } else {
+                    self.forget(client)
+                    self.lastError = "This iPhone is already paired with \(client.displayName)."
+                    return
+                }
+            }
+        }
     }
 
-    func forget() {
-        Keychain.delete()
-        reset(to: nil)
+    func forget(_ client: ShiftClient) {
+        client.disconnect()
+        clients.removeAll { $0 === client }
+        save()
+    }
+
+    @discardableResult
+    private func add(_ pairing: Pairing) -> ShiftClient {
+        let client = ShiftClient(pairing: pairing, device: UIDevice.current.name)
+        client.onTaskChanged = { [weak self, weak client] old, task in
+            // ponytail: only while the app runs; iOS suspends it soon after it leaves the screen. Push needs APNs.
+            guard let self, let client, let old, task.status.notifies(from: old) else { return }
+            let project = client.state.projects.first { $0.id == task.projectID }?.name ?? ""
+            self.notifier.notify(title: project, body: "\(task.title) \(task.status.needsAttention ? "needs your attention" : "is ready for review").",
+                                 taskID: task.id)
+        }
+        clients.append(client)
+        client.connect()
+        return client
+    }
+
+    private func save() {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["SHIFT_SERVER"] != nil { return }
+        #endif
+        Keychain.save(clients.map(\.pairing))
     }
 
     func startDemo() {
-        guard let url = Bundle.main.url(forResource: "Demo", withExtension: "json"), let data = try? Data(contentsOf: url),
-              let demo = RemoteSnapshot.demo(data) else { return }
-        reset(to: nil)
-        state = demo
-        hasState = true
-        // Online, so its buttons work; `perform` answers them.
-        link = .online
-        isDemo = true
+        guard let url = Bundle.main.url(forResource: "Demo", withExtension: "json"), let data = try? Data(contentsOf: url) else { return }
+        demo = RemoteSnapshot.demo(data)
     }
 
     /// Back to pairing.
-    func endDemo() { reset(to: nil) }
-
-    private func reset(to new: Pairing?) {
-        isDemo = false
-        run?.cancel()
-        socket?.cancel()
-        pairing = new
-        state = RemoteSnapshot()
-        hasState = false
-        streams = [:]
-        link = .connecting
-    }
+    func endDemo() { demo = nil }
 
     // MARK: Connection
 
     /// Coming back to the foreground: don't wait out the delay before the next try.
     func reconnectNow() {
-        if pairing != nil, link != .online { connect() }
-    }
-
-    private func connect() {
-        run?.cancel()
-        socket?.cancel()
-        run = Task { [weak self] in
-            var delay = 1.0
-            while !Task.isCancelled, let self, let pairing = self.pairing {
-                if await self.session(pairing) { delay = 1 }
-                guard !Task.isCancelled else { return }
-                try? await Task.sleep(for: .seconds(delay))
-                delay = min(delay * 2, 15)
-            }
-        }
-    }
-
-    /// One connection, until it's over. True if it got as far as hearing from the Mac.
-    private func session(_ pairing: Pairing) async -> Bool {
-        var request = URLRequest(url: pairing.url(path: Wire.socketPath))
-        request.setValue("Bearer \(pairing.token)", forHTTPHeaderField: "Authorization")
-        let socket = URLSession.shared.webSocketTask(with: request)
-        socket.maximumMessageSize = Wire.maxMessage
-        socket.resume()
-        self.socket = socket
-        let watchdog = Task { [weak socket] in await Self.watch(socket) }
-        defer {
-            watchdog.cancel()
-            socket.cancel()
-            waiting.values.forEach { $0.resume(returning: (nil, "Lost the connection to your Mac.")) }
-            waiting = [:]
-        }
-        var heard = false
-        while true {
-            do {
-                let received = try await socket.receive()
-                if !heard {
-                    heard = true
-                    link = .online
-                    send(.hello(version: Wire.version, device: UIDevice.current.name))
-                    for (log, stream) in streams where stream.isOpen { Task { await follow(log, stream) } }
-                }
-                let data = switch received {
-                case .string(let text): Data(text.utf8)
-                case .data(let data): data
-                @unknown default: Data()
-                }
-                // Whatever this version doesn't know is skipped.
-                if let message = Wire.decode(ServerMessage.self, from: data) { await handle(message) }
-            } catch {
-                guard self.socket === socket else { return heard } // Replaced by a newer one.
-                link = (socket.response as? HTTPURLResponse)?.statusCode == 401 ? .refused : .offline
-                return heard
-            }
-        }
-    }
-
-    /// A phone on a train can lose the Mac without anything saying so.
-    private static func watch(_ socket: URLSessionWebSocketTask?) async {
-        let answered = Flag()
-        while (try? await Task.sleep(for: .seconds(15))) != nil, let socket {
-            guard answered.take() else { return socket.cancel(with: .goingAway, reason: nil) }
-            socket.sendPing { error in if error == nil { answered.set() } }
-        }
-    }
-
-    private final class Flag: @unchecked Sendable {
-        private let lock = NSLock()
-        private var value = true
-        func set() { lock.withLock { value = true } }
-        func take() -> Bool { lock.withLock { defer { value = false }; return value } }
-    }
-
-    private func handle(_ message: ServerMessage) async {
-        switch message {
-        case .hello: break
-        case .reply(let id, let result, let error):
-            waiting.removeValue(forKey: id)?.resume(returning: (result, error))
-        case .log(let log, let offset, let data):
-            await streams[log]?.received(data, at: offset)
-        case .snapshot:
-            state.apply(message)
-            hasState = true
-        case .task(let task):
-            let old = self.task(task.id)?.status
-            state.apply(message)
-            // ponytail: only while the app runs; iOS suspends it soon after it leaves the screen. Push needs APNs.
-            if let old, task.status.notifies(from: old) {
-                let project = state.projects.first { $0.id == task.projectID }?.name ?? ""
-                notifier.notify(title: project, body: "\(task.title) \(task.status.needsAttention ? "needs your attention" : "is ready for review").", taskID: task.id)
-            }
-        default:
-            state.apply(message)
-        }
-    }
-
-    private func send(_ message: ClientMessage) {
-        socket?.send(.string(String(decoding: Wire.encode(message), as: UTF8.self))) { _ in }
+        clients.forEach { $0.reconnectNow() }
     }
 
     // MARK: Commands
 
-    /// Sends the command and shows what went wrong, if anything.
-    @discardableResult
+    /// Sends the command to the Mac it's about and shows what went wrong, if anything.
     /// `quietly`: a failure isn't shown, for things the user didn't ask for.
+    @discardableResult
     private func perform(_ command: RemoteCommand, quietly: Bool = false) async -> RemoteResult? {
         if isDemo {
             if !quietly { lastError = Self.notInDemo }
             return nil
         }
-        guard link == .online else {
-            if !quietly { lastError = "Your Mac is offline." }
+        guard let client = clients.first(where: { $0.owns(command) }) ?? (clients.count == 1 ? clients.first : nil) else {
+            if !quietly { lastError = "That isn't on a Mac this iPhone is connected to." }
             return nil
         }
-        let id = nextID
-        nextID += 1
-        let (result, error) = await withCheckedContinuation { continuation in
-            waiting[id] = continuation
-            send(.command(CommandRequest(id: id, command: command)))
-        }
+        let (result, error) = await client.perform(command)
         if let error, !quietly { lastError = error }
         return result
     }
@@ -327,7 +290,7 @@ final class RemoteModel {
     /// The project's base branch as this phone reaches it, once its server answers on the Mac.
     func baseURL(projectID: UUID) async -> URL? {
         guard case .url(let url?)? = await perform(.baseServerURL(projectID: projectID)), let port = url.port else { return nil }
-        return pairing?.preview(port: port)
+        return client(projectID: projectID)?.pairing.preview(port: port)
     }
 
     /// Whether the task has a dev server to preview. Servers start on demand, so a stopped one counts.
@@ -415,18 +378,10 @@ final class RemoteModel {
         return files
     }
 
-    /// Saves an image on the Mac. Its path there goes in a prompt's `attachments`.
-    func upload(_ data: Data, name: String) async throws -> String {
-        if isDemo { throw URLError(.notConnectedToInternet) }
-        guard let pairing else { throw URLError(.notConnectedToInternet) }
-        var request = URLRequest(url: pairing.url(path: Wire.attachmentsPath, query: [.init(name: "name", value: name)]))
-        request.httpMethod = "POST"
-        request.setValue("Bearer \(pairing.token)", forHTTPHeaderField: "Authorization")
-        let (body, response) = try await URLSession.shared.upload(for: request, from: data)
-        guard (response as? HTTPURLResponse)?.statusCode == 200, let uploaded = Wire.decode(AttachmentUploaded.self, from: body) else {
-            throw URLError(.badServerResponse)
-        }
-        return uploaded.path
+    /// Saves an image on the project's Mac. Its path there goes in a prompt's `attachments`.
+    func upload(_ data: Data, name: String, projectID: UUID?) async throws -> String {
+        guard let client = projectID.flatMap(client(projectID:)) ?? clients.first else { throw URLError(.notConnectedToInternet) }
+        return try await client.upload(data, name: name)
     }
 
     /// Fetches the project's icon from the Mac, once. A Mac too old to send it leaves the folder.
@@ -438,12 +393,7 @@ final class RemoteModel {
     /// A task's screenshot, fetched from the Mac once. nil if it can't be had.
     func image(_ shot: TaskScreenshot) async -> UIImage? {
         if let image = screenshots[shot.id] { return image }
-        guard let pairing else { return nil }
-        let name = (shot.path as NSString).lastPathComponent
-        var request = URLRequest(url: pairing.url(path: Wire.screenshotsPath, query: [.init(name: "name", value: name)]))
-        request.setValue("Bearer \(pairing.token)", forHTTPHeaderField: "Authorization")
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200, let image = UIImage(data: data) else { return nil }
+        guard let image = await image(at: Wire.screenshotsPath, name: (shot.path as NSString).lastPathComponent) else { return nil }
         screenshots[shot.id] = image
         return image
     }
@@ -451,14 +401,17 @@ final class RemoteModel {
     /// An attached picture, by its path on the Mac, fetched once. nil if it isn't one, or the Mac doesn't serve it.
     func image(attachment path: String) async -> UIImage? {
         if let image = attachmentImages[path] { return image }
-        guard let pairing else { return nil }
-        let name = (path as NSString).lastPathComponent
-        var request = URLRequest(url: pairing.url(path: Wire.attachmentsPath, query: [.init(name: "name", value: name)]))
-        request.setValue("Bearer \(pairing.token)", forHTTPHeaderField: "Authorization")
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200, let image = UIImage(data: data) else { return nil }
+        guard let image = await image(at: Wire.attachmentsPath, name: (path as NSString).lastPathComponent) else { return nil }
         attachmentImages[path] = image
         return image
+    }
+
+    /// From whichever Mac has it. ponytail: asks each in turn; pass the Mac along if many Macs make it slow.
+    private func image(at path: String, name: String) async -> UIImage? {
+        for client in clients where client.link == .online {
+            if let data = await client.download(path: path, name: name), let image = UIImage(data: data) { return image }
+        }
+        return nil
     }
 
     // MARK: Queries
@@ -487,179 +440,44 @@ final class RemoteModel {
 
     /// The task's dev server, while it runs.
     func previewURL(_ task: TaskItem) -> URL? {
-        guard let port = task.port, task.serverPID != nil else { return nil }
-        return pairing?.preview(port: port)
+        client(projectID: task.projectID)?.previewURL(task)
     }
 
     // MARK: Transcripts
 
-    /// Starts following the log, from where the phone last got to. Kept for next time: the parser holds the conversation.
-    /// `fromEnd`: the first time, only its last part (`LogStream.window`), as a long chat's log is tens of megabytes
-    /// the phone would have to fetch and read before showing the newest reply. `loadEarlier` reads back from there.
-    func openLog(_ log: AgentLog, agent: AgentKind, fromEnd: Bool = false) -> LogStream {
-        let stream = streams[log] ?? LogStream(agent: agent, fromEnd: fromEnd)
-        streams[log] = stream
-        stream.isOpen = true
-        if link == .online { Task { await follow(log, stream) } }
-        return stream
+    private func client(log: AgentLog) -> ShiftClient? {
+        clients.first { $0.owns(.logBytes(log: log, before: nil, length: 0)) } ?? clients.first
     }
 
-    private func follow(_ log: AgentLog, _ stream: LogStream) async {
-        if !stream.isLoaded {
-            guard !stream.isFetching else { return } // Its fetch subscribes when done.
-            stream.isFetching = true
-            defer { stream.isFetching = false }
-            let reply = await perform(.logBytes(log: log, before: nil, length: LogStream.window), quietly: true)
-            if case .logBytes(let start, let data)? = reply {
-                await stream.began(at: start, with: data)
-            } else if link == .online {
-                stream.began() // A Mac from before `logBytes`: the whole log, as before.
-            } else {
-                return // Tried again on reconnecting.
-            }
-        }
-        if stream.isOpen, link == .online { send(.subscribe(log: log, from: stream.offset)) }
+    /// See `ShiftClient.openLog`.
+    func openLog(_ log: AgentLog, agent: AgentKind, fromEnd: Bool = false) -> LogStream? {
+        client(log: log)?.openLog(log, agent: agent, fromEnd: fromEnd)
     }
 
-    /// The window before what the stream has, if there is one.
-    func loadEarlier(_ log: AgentLog) async {
-        guard let stream = streams[log], stream.isLoaded, stream.start > 0, !stream.isFetching else { return }
-        stream.isFetching = true
-        defer { stream.isFetching = false }
-        if case .logBytes(let start, let data)? = await perform(.logBytes(log: log, before: stream.start, length: LogStream.window),
-                                                                quietly: true) {
-            await stream.prepend(data, at: start)
-        }
-    }
+    func loadEarlier(_ log: AgentLog) async { await client(log: log)?.loadEarlier(log) }
 
-    func closeLog(_ log: AgentLog) {
-        streams[log]?.isOpen = false
-        if link == .online { send(.unsubscribe(log: log)) }
-    }
+    func closeLog(_ log: AgentLog) { client(log: log)?.closeLog(log) }
 }
 
-/// A log coming in from the Mac, read as a conversation with the same parser the Mac uses.
-@MainActor
-@Observable
-final class LogStream {
-    /// What a chat shows first, and loads more of at a time: a few turns of a Claude Code log.
-    static let window = 1 << 20
-
-    private(set) var turns: [TranscriptTurn] = []
-    /// What it has of the log arrived: until then `turns` would show a part of it, or nothing.
-    private(set) var isLoaded: Bool
-    /// Where what it has of the log starts. Above 0: there's more before it.
-    private(set) var start: UInt64 = 0
-    @ObservationIgnored fileprivate var isOpen = false
-    @ObservationIgnored fileprivate var isFetching = false
-    @ObservationIgnored fileprivate private(set) var offset: UInt64 = 0
-    @ObservationIgnored private var shown = 0
-    @ObservationIgnored private var isFromStart = false
-    @ObservationIgnored private let parser: Parser
-
-    /// Off the main thread: a long log is a lot of JSON. Each answer is numbered, so a late one doesn't replace a newer.
-    private actor Parser {
-        private let agent: AgentKind
-        private var parser: TranscriptParser
-        private var count = 0
-        /// The log from where the phone started reading it, to read again with what comes before. nil: from its start.
-        private var kept: Data?
-
-        init(agent: AgentKind) {
-            self.agent = agent
-            parser = TranscriptParser(agent: agent)
-        }
-
-        func feed(_ data: Data) -> (Int, [TranscriptTurn])? {
-            kept?.append(data)
-            guard parser.feed(data) else { return nil }
-            count += 1
-            return (count, parser.turns)
-        }
-
-        /// Reads it all again, `earlier` first, from `start`.
-        /// ponytail: reads everything it has again each time; a parser that can start earlier if scrolling far back is slow.
-        func prepend(_ earlier: Data, at start: UInt64) -> (Int, [TranscriptTurn]) {
-            let all = earlier + (kept ?? Data())
-            kept = all
-            parser = TranscriptParser(agent: agent)
-            // Cut inside a line: what's before the first newline is half of it.
-            let whole = start == 0 ? all : all.firstIndex(of: 0x0A).map { Data(all[($0 + 1)...]) } ?? Data()
-            _ = parser.feed(whole)
-            count += 1
-            return (count, parser.turns)
-        }
-    }
-
-    fileprivate init(agent: AgentKind, fromEnd: Bool) {
-        parser = Parser(agent: agent)
-        isLoaded = !fromEnd
-    }
-
-    /// The log from its start, streamed whole by a Mac from before `logBytes`. Loaded once it has caught up: a chunk
-    /// shorter than the Mac's (`received`), or nothing new for a second (an empty log, or one ending on a chunk's end).
-    /// Until then the chat would show its prompts alone, then jump about as the rest arrives.
-    fileprivate func began() {
-        isFromStart = true
-        Task { [weak self] in
-            var last = UInt64.max
-            while let self, !self.isLoaded, self.offset != last {
-                last = self.offset
-                try? await Task.sleep(for: .seconds(1))
-            }
-            self?.isLoaded = true
-        }
-    }
-
-    /// Its last part, from `start`.
-    fileprivate func began(at start: UInt64, with data: Data) async {
-        offset = start + UInt64(data.count)
-        await prepend(data, at: start)
-        isLoaded = true
-    }
-
-    fileprivate func prepend(_ data: Data, at start: UInt64) async {
-        show(await parser.prepend(data, at: start))
-        self.start = start
-    }
-
-    fileprivate func received(_ data: Data, at start: UInt64) async {
-        // Left over from before a reconnect, or already seen.
-        guard start == offset else { return }
-        offset += UInt64(data.count)
-        if let new = await parser.feed(data) { show(new) }
-        // The Mac's `RemoteServer.logChunk`: it sends less only at the log's end.
-        if isFromStart, data.count < 256 << 10 { isLoaded = true }
-    }
-
-    private func show(_ new: (Int, [TranscriptTurn])) {
-        guard new.0 > shown else { return }
-        shown = new.0
-        turns = new.1.filter { !$0.blocks.isEmpty || !$0.promptIDs.isEmpty || $0.text != nil }
-    }
-}
-
-/// The pairing is a password: it stays on this device, and is readable once the phone was unlocked.
+/// The pairings are passwords: they stay on this device, and are readable once the phone was unlocked.
 private enum Keychain {
     private static let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                                kSecAttrService as String: "com.fabiogiolito.shift.pairing"]
 
-    static func load() -> Pairing? {
+    /// Every Mac paired with. Before several Macs, the item held one pairing.
+    static func load() -> [Pairing] {
         var result: CFTypeRef?
         let search = query.merging([kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]) { $1 }
-        guard SecItemCopyMatching(search as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
-        return Wire.decode(Pairing.self, from: data)
+        guard SecItemCopyMatching(search as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return [] }
+        return Wire.decode([Pairing].self, from: data) ?? Wire.decode(Pairing.self, from: data).map { [$0] } ?? []
     }
 
-    static func save(_ pairing: Pairing) {
-        delete()
-        let item = query.merging([kSecValueData as String: Wire.encode(pairing),
+    static func save(_ pairings: [Pairing]) {
+        SecItemDelete(query as CFDictionary)
+        guard !pairings.isEmpty else { return }
+        let item = query.merging([kSecValueData as String: Wire.encode(pairings),
                                   kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]) { $1 }
         SecItemAdd(item as CFDictionary, nil)
-    }
-
-    static func delete() {
-        SecItemDelete(query as CFDictionary)
     }
 }
 

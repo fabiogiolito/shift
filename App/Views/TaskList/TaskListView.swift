@@ -47,7 +47,7 @@ struct TaskListView: View {
                 searchBar(project.tagNames)
                     .listRowSeparator(.hidden)
                     .selectionDisabled()
-                ChatRow(replying: model.replyingChats.contains(project.id),
+                ChatRow(replying: model.isReplying(projectID: project.id),
                         waiting: model.chatApprovalRequest(projectID: project.id) != nil).tag(ChatRow.id)
                 ForEach(sections.dropLast(), id: \.0) { section($0.0, $0.1) }
                 // Pre-tasks: documents to review and approve.
@@ -91,7 +91,7 @@ struct TaskListView: View {
         .safeAreaBar(edge: .bottom) { footer }
         .scrollEdgeEffectStyle(.soft, for: .bottom)
         .toolbar {
-            let pushState = model.pushStates[project.id]
+            let pushState = model.pushState(projectID: project.id)
             // Pushes the buttons to the column's trailing end, away from the project name.
             ToolbarSpacer(.flexible)
             if !project.isApp {
@@ -124,7 +124,7 @@ struct TaskListView: View {
             Button("Fix with Agent") { if let id = model.fixPullConflict(projectID: project.id) { selection = id } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Conflicting files:\n\(pullConflicts.joined(separator: "\n"))\n\nNothing was changed. A new task's agent can merge \(model.pushStates[project.id]?.remote ?? "the remote")/\(project.baseBranch) and resolve it, then you merge that task.")
+            Text("Conflicting files:\n\(pullConflicts.joined(separator: "\n"))\n\nNothing was changed. A new task's agent can merge \(model.pushState(projectID: project.id)?.remote ?? "the remote")/\(project.baseBranch) and resolve it, then you merge that task.")
         }
         // A tag that leaves the project leaves the filter too, or the list would stay filtered by a tag it no longer offers.
         .onChange(of: project.tagNames) { tagFilter.formIntersection(project.tagNames.map { $0.lowercased() }) }
@@ -341,7 +341,7 @@ struct TaskListView: View {
     private var newTaskField: some View {
         PromptField(placeholder: "New task or ‘/’ for commands", submitTitle: "Start", isNewTaskField: true,
                     draftKey: "project \(project.id)", commands: [.plan, .schedule],
-                    onNewSchedule: { model.scheduleDraft = model.newSchedule(projectID: project.id) },
+                    onNewSchedule: model.machineName(of: project.id) == nil ? { model.scheduleDraft = model.newSchedule(projectID: project.id) } : nil,
                     accessory: AnyView(BaseBranchMenu(project: project))) { text, attachments in
             // `/schedule` alone opens the schedule form; with words, the chat drafts it, asking what it needs to know.
             if let words = AppModel.command("schedule", text) {
@@ -371,7 +371,7 @@ struct TaskRow: View {
         VStack(alignment: .leading, spacing: 2) {
             // The icon's leading edge lines up with the description below it.
             HStack(spacing: 6) {
-                StatusIcon(status: task.status, size: 14, pullRequestOpen: model.pullRequests[task.id]?.state == .open,
+                StatusIcon(status: task.status, size: 14, pullRequestOpen: model.pullRequest(taskID: task.id)?.state == .open,
                            mergedByPullRequest: task.mergedPullRequest != nil, paused: task.isUsageLimited)
                 Text(task.title).lineLimit(1)
                 Spacer()
@@ -387,10 +387,10 @@ struct TaskRow: View {
             }
             if task.tags?.isEmpty == false { TaskTags(tags: task.tags, project: model.project(task.projectID),
                          onRemove: { model.removeTag(taskID: task.id, $0) },
-                         onDelete: { model.deleteTag(projectID: task.projectID, $0) },
+                         onDelete: model.machineName(of: task.projectID) == nil ? { model.deleteTag(projectID: task.projectID, $0) } : nil,
                          isShared: { model.tagIsShared(taskID: task.id, $0) },
-                         onColor: { model.setTagColor(projectID: task.projectID, $0, $1) },
-                         onRename: { model.renameTag(projectID: task.projectID, $0, to: $1) }).padding(.top, 2) }
+                         onColor: model.machineName(of: task.projectID) == nil ? { model.setTagColor(projectID: task.projectID, $0, $1) } : nil,
+                         onRename: model.machineName(of: task.projectID) == nil ? { model.renameTag(projectID: task.projectID, $0, to: $1) } : nil).padding(.top, 2) }
         }
         .padding(.vertical, 2)
         .contextMenu {

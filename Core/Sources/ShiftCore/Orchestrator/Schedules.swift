@@ -10,11 +10,11 @@ extension AppModel {
     static let wakeLead: TimeInterval = 120
 
     public func schedule(_ id: Schedule.ID) -> Schedule? {
-        schedules.first { $0.id == id }
+        schedules.first { $0.id == id } ?? peers.lazy.compactMap { $0.state.schedules?.first { $0.id == id } }.first
     }
 
     public func schedules(in projectID: Project.ID) -> [Schedule] {
-        schedules.filter { $0.projectID == projectID }
+        ((peer(forProject: projectID).map { $0.state.schedules ?? [] }) ?? schedules).filter { $0.projectID == projectID }
     }
 
     // MARK: Editing
@@ -85,6 +85,7 @@ extension AppModel {
 
     /// Runs that come due while paused are neither started nor logged.
     public func setSchedulePaused(_ id: Schedule.ID, _ paused: Bool) {
+        if routed(.setSchedulePaused(scheduleID: id, paused: paused)) { return }
         guard let index = schedules.firstIndex(where: { $0.id == id }), schedules[index].paused != paused else { return }
         schedules[index].paused = paused
         if !paused { schedules[index].checkedUntil = Date() }
@@ -94,6 +95,7 @@ extension AppModel {
     /// Starts a run now, whatever its timing says; paused or not. Nil if it could not (the run log says why).
     @discardableResult
     public func runScheduleNow(_ id: Schedule.ID) -> TaskItem.ID? {
+        if routed(.runScheduleNow(scheduleID: id)) { return nil }
         let taskID = startScheduledRun(of: id, due: nil)
         schedulesChanged(edited: false)
         return taskID

@@ -24,6 +24,11 @@ struct ProjectsSidebar: View {
                             Text(project.name)
                             Text(subtitle(for: project)).font(.subheadline)
                                 .runningShimmer(model.tasks(in: project.id).contains { $0.status == .working })
+                            // Another Mac's: which one, or that it can't be reached.
+                            if let machine = model.machineName(of: project.id) {
+                                Text(model.isReachable(projectID: project.id) ? machine : "\(machine) is offline")
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                            }
                         }
                     } icon: {
                         ProjectIcon(repoPath: project.repoPath,
@@ -40,9 +45,11 @@ struct ProjectsSidebar: View {
                     }
                 }
                 .padding(.vertical, 5)
+                .opacity(model.isReachable(projectID: project.id) ? 1 : 0.5)
                 // Tasks waiting on the user; a zero badge is hidden.
                 .badge(model.tasks(in: project.id).filter { [.needsInput, .blocked, .conflict, .completed].contains($0.status) }.count)
-                .contextMenu {
+                // Another Mac's project is changed there.
+                .contextMenu { if model.machineName(of: project.id) == nil {
                     OpenInMenu(directory: project.repoURL)
                     if !project.isApp {
                         // Stops the dev servers of its base and its tasks, for their memory.
@@ -54,7 +61,7 @@ struct ProjectsSidebar: View {
                     }
                     Button("Settings…") { settingsProject = project }
                     Button("Remove", role: .destructive) { removingProject = project }
-                }
+                } }
             }
             .onMove { source, destination in
                 // Dragging keeps the order on screen as the manual one, so automatic sorting has to go: ask first.
