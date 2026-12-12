@@ -21,6 +21,9 @@ final class RemoteModel {
     /// A snapshot arrived at least once since pairing, so `state` means something.
     private(set) var hasState = false
     private(set) var pairing: Pairing?
+    /// Showing the sample projects in `Demo.json`, with no Mac: for App Review, and to look around before pairing.
+    /// Nothing is sent anywhere. Not kept: the next launch is back to pairing.
+    private(set) var isDemo = false
     /// A link opened from the Mac's QR code, until the user agrees to it.
     var proposedPairing: Pairing?
     var lastError: String?
@@ -42,6 +45,8 @@ final class RemoteModel {
     init() {
         notifier.onOpen = { [weak self] in self?.openedTask = $0 }
         #if DEBUG
+        // Screenshots for the App Store (scripts/ios-screenshots.sh).
+        if ProcessInfo.processInfo.environment["SHIFT_DEMO"] != nil { startDemo(); return }
         // scripts/build.sh launches a simulator build at its own Mac build, with no pairing.
         if let server = ProcessInfo.processInfo.environment["SHIFT_SERVER"], let direct = Pairing(shiftServer: server) {
             pairing = direct
@@ -91,7 +96,22 @@ final class RemoteModel {
         reset(to: nil)
     }
 
+    func startDemo() {
+        guard let url = Bundle.main.url(forResource: "Demo", withExtension: "json"), let data = try? Data(contentsOf: url),
+              let demo = RemoteSnapshot.demo(data) else { return }
+        reset(to: nil)
+        state = demo
+        hasState = true
+        // Online, so its buttons work; `perform` answers them.
+        link = .online
+        isDemo = true
+    }
+
+    /// Back to pairing.
+    func endDemo() { reset(to: nil) }
+
     private func reset(to new: Pairing?) {
+        isDemo = false
         run?.cancel()
         socket?.cancel()
         pairing = new
@@ -211,6 +231,10 @@ final class RemoteModel {
     @discardableResult
     /// `quietly`: a failure isn't shown, for things the user didn't ask for.
     private func perform(_ command: RemoteCommand, quietly: Bool = false) async -> RemoteResult? {
+        if isDemo {
+            if !quietly { lastError = Self.notInDemo }
+            return nil
+        }
         guard link == .online else {
             if !quietly { lastError = "Your Mac is offline." }
             return nil
@@ -224,6 +248,8 @@ final class RemoteModel {
         if let error, !quietly { lastError = error }
         return result
     }
+
+    static let notInDemo = "Not available in the demo. Connect to your Mac to use Shift."
 
     /// The new task, with the project's default agent. nil if it couldn't be started, having said why.
     func createTask(projectID: UUID, prompt: String, attachments: [String], baseBranch: String? = nil) async -> Int? {
@@ -306,7 +332,7 @@ final class RemoteModel {
 
     /// Whether the task has a dev server to preview. Servers start on demand, so a stopped one counts.
     func canPreview(_ task: TaskItem) -> Bool {
-        guard !task.status.isClosed, let project = state.projects.first(where: { $0.id == task.projectID }) else { return false }
+        guard !isDemo, !task.status.isClosed, let project = state.projects.first(where: { $0.id == task.projectID }) else { return false }
         return !project.isApp && !project.serversOff
     }
 
@@ -380,7 +406,7 @@ final class RemoteModel {
     }
 
     func changes(taskID: Int) async -> DiffSummary? {
-        guard case .changes(let changes)? = await perform(.loadChanges(taskID: taskID)) else { return nil }
+        guard case .changes(let changes)? = await perform(.loadChanges(taskID: taskID), quietly: isDemo) else { return nil }
         return changes
     }
 
@@ -391,6 +417,7 @@ final class RemoteModel {
 
     /// Saves an image on the Mac. Its path there goes in a prompt's `attachments`.
     func upload(_ data: Data, name: String) async throws -> String {
+        if isDemo { throw URLError(.notConnectedToInternet) }
         guard let pairing else { throw URLError(.notConnectedToInternet) }
         var request = URLRequest(url: pairing.url(path: Wire.attachmentsPath, query: [.init(name: "name", value: name)]))
         request.httpMethod = "POST"

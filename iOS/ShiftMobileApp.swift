@@ -51,7 +51,7 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            if model.pairing == nil {
+            if model.pairing == nil && !model.isDemo {
                 PairingView()
             } else {
                 // A stack, not a safe area inset: the navigation bar ignores an inset and ends up under the banner.
@@ -202,6 +202,31 @@ private struct LinkBanner: View {
     @Environment(RemoteModel.self) private var model
 
     var body: some View {
+        if !model.isDemo {
+            status
+        } else if !Self.inScreenshots {
+            HStack {
+                Label("Demo. Connect to your Mac to use Shift.", systemImage: "play.rectangle")
+                Spacer()
+                Button("Connect") { model.endDemo() }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+            }
+            .font(.footnote)
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+            .background(.bar)
+        }
+    }
+
+    /// The App Store screenshots (scripts/ios-screenshots.sh) show the demo without saying so.
+    #if DEBUG
+    private static let inScreenshots = ProcessInfo.processInfo.environment["SHIFT_DEMO"] != nil
+    #else
+    private static let inScreenshots = false
+    #endif
+
+    @ViewBuilder private var status: some View {
         switch model.link {
         case .online: EmptyView()
         case .connecting: banner("Connecting to your Mac…", "antenna.radiowaves.left.and.right")
@@ -237,6 +262,11 @@ private struct PairingView: View {
                         .autocorrectionDisabled()
                         .onSubmit(openLink)
                     Button("Pair", action: openLink).disabled(link.isEmpty)
+                }
+                Section {
+                    Button("Try the Demo") { model.startDemo() }
+                } footer: {
+                    Text("Look around with sample projects before setting up your Mac.")
                 }
             }
             .navigationTitle("Connect to Your Mac")
