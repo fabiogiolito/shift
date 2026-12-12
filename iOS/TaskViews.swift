@@ -276,7 +276,8 @@ struct ChatView: View {
                 .padding()
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .defaultScrollAnchor(.bottom)
+        // Only on open: anchored at the bottom, growth would move the text while scrolled back to read it.
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
         .scrollPosition($scroll)
         // On send, the new message and "Working…" in view.
         .onChange(of: chat?.prompts.count) { withAnimation { scroll.scrollTo(edge: .bottom) } }
@@ -300,7 +301,8 @@ struct ChatView: View {
             if !scrolledUp && new[0] > old[0] {
                 scroll.scrollTo(edge: .bottom)
             } else {
-                scrolledUp = new[1] > 100
+                // Even a little: scrolled back to read what's arriving, it holds still.
+                scrolledUp = new[1] > 20
             }
         }
         .scrollDismissesKeyboard(.interactively)
