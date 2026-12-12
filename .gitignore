@@ -12,5 +12,7 @@ iOS/Info.plist
 docs/*
 !docs/README.md
 !docs/index.html
+!docs/privacy.html
+!docs/support.html
 !docs/icon.png
 !docs/screens/

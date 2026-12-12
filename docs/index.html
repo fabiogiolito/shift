@@ -407,6 +407,7 @@ h1 .l { display: inline-block; animation: letter-rise .7s var(--ease) calc(var(-
 @keyframes cta-icon-in { from { opacity: 0; translate: 0 var(--dy); rotate: -40deg; scale: .3; } 25% { opacity: 1; } }
 body > footer { display: flex; justify-content: space-between; max-width: 72rem; margin-inline: auto; padding: 2rem 1.5rem; border-top: 1px solid var(--line); }
 body > footer a:hover { color: var(--fg); }
+body > footer .links { display: flex; gap: 1.5rem; }
 
 @media (min-width: 640px) { nav .gh { display: inline-flex; } }
 @media (max-width: 1279px) { .gitcmd:nth-child(n+3) { display: none; } }
@@ -632,7 +633,7 @@ body > footer a:hover { color: var(--fg); }
 
 <footer class="mono">
   <span>Shift</span>
-  <a href="https://github.com/fabiogiolito/shift">github.com/fabiogiolito/shift</a>
+  <span class="links"><a href="support.html">Support</a><a href="privacy.html">Privacy</a><a href="https://github.com/fabiogiolito/shift">GitHub</a></span>
 </footer>
 
 <script>

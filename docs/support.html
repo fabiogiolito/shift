@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Support — Shift</title>
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..600&display=swap">
+<style>
+:root { --bg: #000; --fg: #f5f5f7; --muted: #86868b; --line: #2a2a2c; --blue: #0a84ff; color-scheme: dark; }
+*, ::before, ::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { font-family: "Geist", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; -webkit-font-smoothing: antialiased; }
+body { background: var(--bg); color: var(--fg); }
+a { color: var(--blue); }
+nav, main, footer { max-width: 42rem; margin-inline: auto; padding-inline: 1.5rem; }
+nav { display: flex; align-items: center; height: 3.5rem; }
+.brand { display: flex; align-items: center; gap: .625rem; font-weight: 600; letter-spacing: -.02em; color: inherit; text-decoration: none; }
+.brand img { width: 32px; height: 32px; }
+main { padding-block: 3rem 4rem; }
+h1 { font-size: clamp(2rem, 5vw, 3rem); font-weight: 600; letter-spacing: -.045em; line-height: 1.1; }
+h2 { margin-top: 2.5rem; font-size: 1.25rem; font-weight: 600; letter-spacing: -.02em; }
+p, ul, ol { margin-top: .75rem; color: #d2d2d7; }
+ul, ol { padding-left: 1.25rem; }
+li + li { margin-top: .375rem; }
+strong { color: var(--fg); font-weight: 500; }
+.date { margin-top: .5rem; font-family: "Geist Mono", monospace; font-size: .8125rem; color: var(--muted); }
+footer { display: flex; gap: 1.5rem; padding-block: 2rem; border-top: 1px solid var(--line); font-family: "Geist Mono", monospace; font-size: .8125rem; }
+footer a { color: var(--muted); text-decoration: none; }
+footer a:hover { color: var(--fg); }
+</style>
+</head>
+<body>
+<nav><a href="./" class="brand"><img src="icon.png" alt="">Shift</a></nav>
+<main>
+<h1>Support</h1>
+
+<p>Shift runs Claude Code and Codex tasks in parallel on your Mac, each in its own branch, worktree and dev server. Shift for iPhone follows and steers those tasks from your phone; all the work stays on your Mac.</p>
+
+<h2>What you need</h2>
+<ul>
+  <li><strong>Shift for Mac</strong>, free from <a href="./">the website</a>, with a coding agent installed (Claude Code or Codex).</li>
+  <li><strong><a href="https://tailscale.com/download">Tailscale</a></strong> on both the Mac and the iPhone, signed in to the same account. It's how the phone reaches your Mac, from anywhere.</li>
+</ul>
+<p>No Mac yet? Tap <strong>Try the Demo</strong> on the iPhone app's first screen to look around with sample projects.</p>
+
+<h2>Pair your iPhone</h2>
+<ol>
+  <li>On your Mac, open Shift and choose Shift › Settings › Devices › Pair iPhone.</li>
+  <li>Point the iPhone's Camera at the code and open the link it finds. Or copy the link and paste it in the app.</li>
+  <li>Tap Pair.</li>
+</ol>
+
+<h2>Common problems</h2>
+<p><strong>"Mac offline. Reconnecting…"</strong> The phone can't reach your Mac. Check that the Mac is awake with Shift open, and that Tailscale is connected on both devices, on the same account.</p>
+<p><strong>"Your Mac refused this iPhone."</strong> The phone was revoked in Shift › Settings › Devices on the Mac. Pair it again.</p>
+<p><strong>A preview doesn't load.</strong> Previews open the task's dev server on your Mac. Check that the project has a server command, and look at the server log in Shift on the Mac.</p>
+<p><strong>No notifications.</strong> The app can only tell you about changes while it's open or was recently in use. Check that notifications for Shift are allowed in the iPhone's Settings.</p>
+
+<h2>Contact</h2>
+<p>Report a bug or ask a question by <a href="https://github.com/fabiogiolito/shift/issues">opening an issue on GitHub</a>.</p>
+</main>
+<footer>
+  <a href="./">Home</a>
+  <a href="support.html">Support</a>
+  <a href="privacy.html">Privacy</a>
+  <a href="https://github.com/fabiogiolito/shift">GitHub</a>
+</footer>
+</body>
+</html>

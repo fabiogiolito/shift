@@ -51,7 +51,7 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            if !model.isPaired {
+            if !model.isPaired && !model.isDemo {
                 PairingView()
             } else {
                 // A stack, not a safe area inset: the navigation bar ignores an inset and ends up under the banner.
@@ -202,6 +202,31 @@ private struct LinkBanner: View {
     @Environment(RemoteModel.self) private var model
 
     var body: some View {
+        if !model.isDemo {
+            status
+        } else if !Self.inScreenshots {
+            HStack {
+                Label("Demo. Connect to your Mac to use Shift.", systemImage: "play.rectangle")
+                Spacer()
+                Button("Connect") { model.endDemo() }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+            }
+            .font(.footnote)
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+            .background(.bar)
+        }
+    }
+
+    /// The App Store screenshots (scripts/ios-screenshots.sh) show the demo without saying so.
+    #if DEBUG
+    private static let inScreenshots = ProcessInfo.processInfo.environment["SHIFT_DEMO"] != nil
+    #else
+    private static let inScreenshots = false
+    #endif
+
+    @ViewBuilder private var status: some View {
         // Before anything arrived, the projects screen itself says what's going on.
         switch model.hasState ? model.link : .online {
         case .online: EmptyView()
@@ -251,6 +276,10 @@ struct PairingView: View {
                     }
                     .labelStyle(.titleAndIcon)
                     .buttonBorderShape(.capsule)
+                    if !model.isPaired {
+                        // For App Review, and to look around before setting up the Mac.
+                        Button("Try the Demo") { model.startDemo() }
+                    }
                 }
                 .padding(32)
                 .frame(maxWidth: 480)

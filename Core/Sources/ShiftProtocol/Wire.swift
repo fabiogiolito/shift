@@ -336,6 +336,31 @@ public struct Pairing: Codable, Equatable, Sendable {
     }
 }
 
+// MARK: - Demo
+
+/// The iPhone app's demo (`iOS/Demo.json`, made by `DemoSnapshotTests` from the Mac's promo data). Its dates are kept as
+/// if it was made at the start of 2001 and read back as if it was made now, so "working for 6 minutes" stays true.
+extension RemoteSnapshot {
+    public func demoData(madeAt made: Date = Date()) -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        let offset = made.timeIntervalSinceReferenceDate
+        encoder.dateEncodingStrategy = .custom { date, encoder in
+            var container = encoder.singleValueContainer()
+            try container.encode(date.timeIntervalSinceReferenceDate - offset)
+        }
+        do { return try encoder.encode(self) } catch { preconditionFailure("Wire types encode: \(error)") }
+    }
+
+    public static func demo(_ data: Data, now: Date = Date()) -> RemoteSnapshot? {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { decoder in
+            Date(timeIntervalSinceReferenceDate: try decoder.singleValueContainer().decode(Double.self) + now.timeIntervalSinceReferenceDate)
+        }
+        return try? decoder.decode(RemoteSnapshot.self, from: data)
+    }
+}
+
 // MARK: - Several Macs
 
 extension RemoteCommand {

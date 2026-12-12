@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy — Shift</title>
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..600&display=swap">
+<style>
+:root { --bg: #000; --fg: #f5f5f7; --muted: #86868b; --line: #2a2a2c; --blue: #0a84ff; color-scheme: dark; }
+*, ::before, ::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { font-family: "Geist", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; -webkit-font-smoothing: antialiased; }
+body { background: var(--bg); color: var(--fg); }
+a { color: var(--blue); }
+nav, main, footer { max-width: 42rem; margin-inline: auto; padding-inline: 1.5rem; }
+nav { display: flex; align-items: center; height: 3.5rem; }
+.brand { display: flex; align-items: center; gap: .625rem; font-weight: 600; letter-spacing: -.02em; color: inherit; text-decoration: none; }
+.brand img { width: 32px; height: 32px; }
+main { padding-block: 3rem 4rem; }
+h1 { font-size: clamp(2rem, 5vw, 3rem); font-weight: 600; letter-spacing: -.045em; line-height: 1.1; }
+h2 { margin-top: 2.5rem; font-size: 1.25rem; font-weight: 600; letter-spacing: -.02em; }
+p, ul, ol { margin-top: .75rem; color: #d2d2d7; }
+ul, ol { padding-left: 1.25rem; }
+li + li { margin-top: .375rem; }
+strong { color: var(--fg); font-weight: 500; }
+.date { margin-top: .5rem; font-family: "Geist Mono", monospace; font-size: .8125rem; color: var(--muted); }
+footer { display: flex; gap: 1.5rem; padding-block: 2rem; border-top: 1px solid var(--line); font-family: "Geist Mono", monospace; font-size: .8125rem; }
+footer a { color: var(--muted); text-decoration: none; }
+footer a:hover { color: var(--fg); }
+</style>
+</head>
+<body>
+<nav><a href="./" class="brand"><img src="icon.png" alt="">Shift</a></nav>
+<main>
+<h1>Privacy</h1>
+<p class="date">Last updated December 12, 2026</p>
+
+<p>Shift is a Mac app that runs coding agents on your Mac, and an iPhone app that controls it. Your projects, prompts and code stay on your Mac. Shift has no accounts and no servers of its own.</p>
+
+<h2>Shift for iPhone</h2>
+<p><strong>Shift for iPhone collects no data.</strong></p>
+<ul>
+  <li>It talks only to your own Mac, directly over your private Tailscale network. Nothing passes through servers run by Shift.</li>
+  <li>The pairing code that lets it reach your Mac is kept in this device's Keychain, and never leaves it.</li>
+  <li>Notifications are made on the phone from what your Mac tells it. No push service is used.</li>
+  <li>It has no analytics, no advertising, no tracking and no third-party code that sends data anywhere.</li>
+  <li>Pictures you attach to a prompt are sent to your Mac only.</li>
+</ul>
+
+<h2>Shift for Mac</h2>
+<ul>
+  <li><strong>Anonymous usage counts.</strong> At launch and once a day, the Mac app sends <a href="https://telemetrydeck.com/privacy/">TelemetryDeck</a> a random ID for the Mac (hashed before it leaves), the app and macOS versions, and how many projects, tasks, plans and schedules there are by status. Never names, paths, prompts, branches, code or anything else from a project. Turn it off in Settings › General › Share anonymous usage.</li>
+  <li><strong>Updates.</strong> The app checks GitHub for new versions.</li>
+  <li><strong>Crash reports.</strong> After a crash, Shift offers to open a GitHub issue for you to read and submit. It sends nothing itself.</li>
+  <li><strong>Coding agents.</strong> The agents you use, such as Claude Code or Codex, run under your own accounts with those companies and follow their privacy policies. Shift doesn't see or store your credentials for them.</li>
+</ul>
+
+<h2>Children</h2>
+<p>Shift is a developer tool and isn't directed at children. It collects no data from anyone.</p>
+
+<h2>Changes and contact</h2>
+<p>Changes to this policy are posted on this page, with a new date. Questions: <a href="https://github.com/fabiogiolito/shift/issues">open an issue on GitHub</a>.</p>
+</main>
+<footer>
+  <a href="./">Home</a>
+  <a href="support.html">Support</a>
+  <a href="privacy.html">Privacy</a>
+  <a href="https://github.com/fabiogiolito/shift">GitHub</a>
+</footer>
+</body>
+</html>

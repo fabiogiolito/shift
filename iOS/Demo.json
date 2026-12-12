@@ -1,0 +1,820 @@
+{
+  "builds" : [
+
+  ],
+  "chatApprovals" : [
+
+  ],
+  "chats" : [
+
+  ],
+  "isOffline" : false,
+  "planActivity" : [
+
+  ],
+  "plans" : [
+
+  ],
+  "projects" : [
+    {
+      "autoTags" : false,
+      "baseBranch" : "main",
+      "buildTargets" : [
+
+      ],
+      "defaultAgent" : "claudeCode",
+      "id" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "models" : {
+
+      },
+      "name" : "Storefront",
+      "opensPullRequests" : false,
+      "permissions" : "bypass",
+      "planStorage" : "shift",
+      "plansFolder" : "plans",
+      "pushTaskBranches" : false,
+      "repoPath" : "/Users/sam/Sites/storefront",
+      "serverCommand" : "pnpm dev --port $PORT",
+      "serversOff" : false,
+      "setupCommand" : "",
+      "tagColors" : {
+
+      },
+      "takesScreenshots" : false,
+      "type" : "other",
+      "usesLastModel" : false
+    },
+    {
+      "autoTags" : false,
+      "baseBranch" : "main",
+      "buildTargets" : [
+
+      ],
+      "defaultAgent" : "codex",
+      "id" : "560B4AD4-2AA7-4AD1-BE4E-DAD00BF35795",
+      "models" : {
+
+      },
+      "name" : "Checkout API",
+      "opensPullRequests" : false,
+      "permissions" : "bypass",
+      "planStorage" : "shift",
+      "plansFolder" : "plans",
+      "pushTaskBranches" : false,
+      "repoPath" : "/Users/sam/Sites/checkout-api",
+      "serverCommand" : "",
+      "serversOff" : false,
+      "setupCommand" : "",
+      "tagColors" : {
+
+      },
+      "takesScreenshots" : false,
+      "type" : "other",
+      "usesLastModel" : false
+    },
+    {
+      "autoTags" : false,
+      "baseBranch" : "main",
+      "buildTargets" : [
+
+      ],
+      "defaultAgent" : "claudeCode",
+      "id" : "9FE5044B-7C15-4FF0-95FF-53B59F9A3285",
+      "models" : {
+
+      },
+      "name" : "Admin",
+      "opensPullRequests" : false,
+      "permissions" : "bypass",
+      "planStorage" : "shift",
+      "plansFolder" : "plans",
+      "pushTaskBranches" : false,
+      "repoPath" : "/Users/sam/Sites/admin",
+      "serverCommand" : "",
+      "serversOff" : false,
+      "setupCommand" : "",
+      "tagColors" : {
+
+      },
+      "takesScreenshots" : false,
+      "type" : "other",
+      "usesLastModel" : false
+    },
+    {
+      "autoTags" : false,
+      "baseBranch" : "main",
+      "buildTargets" : [
+
+      ],
+      "defaultAgent" : "claudeCode",
+      "id" : "80DD8A5B-52EF-43C9-9904-17ABD0159130",
+      "models" : {
+
+      },
+      "name" : "Docs",
+      "opensPullRequests" : false,
+      "permissions" : "bypass",
+      "planStorage" : "shift",
+      "plansFolder" : "plans",
+      "pushTaskBranches" : false,
+      "repoPath" : "/Users/sam/Sites/docs",
+      "serverCommand" : "",
+      "serversOff" : false,
+      "setupCommand" : "",
+      "tagColors" : {
+
+      },
+      "takesScreenshots" : false,
+      "type" : "other",
+      "usesLastModel" : false
+    }
+  ],
+  "pullRequests" : {
+    "102" : {
+      "hasNewWork" : false,
+      "headRefName" : "shift/102",
+      "headRefOid" : "4f2c9e1",
+      "number" : 214,
+      "state" : "OPEN",
+      "url" : "https://github.com/example/storefront/pull/214"
+    }
+  },
+  "pushStates" : [
+    "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+    {
+      "branches" : [
+
+      ],
+      "isPushing" : false,
+      "remote" : "origin",
+      "unpushed" : 2
+    },
+    "560B4AD4-2AA7-4AD1-BE4E-DAD00BF35795",
+    {
+      "branches" : [
+
+      ],
+      "isPushing" : false,
+      "remote" : "origin",
+      "unpushed" : 0
+    }
+  ],
+  "replyingChats" : [
+
+  ],
+  "schedules" : [
+    {
+      "agent" : "claudeCode",
+      "baseBranch" : "main",
+      "checkedUntil" : -60.00000202655792,
+      "createdAt" : -2.0265579223632812e-06,
+      "finish" : "review",
+      "id" : "5CDEA3A7-302F-453D-8A2E-12E8810D25CA",
+      "keepAwake" : false,
+      "paused" : false,
+      "permissions" : "auto",
+      "projectID" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "prompt" : "Update the dependencies, run the tests, and fix what breaks.",
+      "runs" : [
+
+      ],
+      "timing" : {
+        "repeat" : {
+          "frequency" : "weekly",
+          "interval" : 1,
+          "monthDays" : [
+
+          ],
+          "weekdays" : [
+            "monday"
+          ]
+        },
+        "start" : 172799.9999500513
+      },
+      "title" : "Update dependencies",
+      "wakeMac" : false
+    }
+  ],
+  "tasks" : [
+    {
+      "agent" : "claudeCode",
+      "branch" : "shift/101",
+      "createdAt" : -0.0012890100479125977,
+      "description" : "Tightens the space between board items and makes the gap one variable.",
+      "id" : 101,
+      "isResolvingConflict" : false,
+      "port" : 3001,
+      "projectID" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "prompts" : [
+        {
+          "attachments" : [
+
+          ],
+          "date" : -0.0012919902801513672,
+          "id" : "0ABAFF85-BE4A-4CEF-B342-6F518D07DA93",
+          "isPending" : false,
+          "text" : "Board items feel too far apart. Tighten the gap and make it a single variable."
+        },
+        {
+          "attachments" : [
+
+          ],
+          "date" : -0.001291036605834961,
+          "id" : "D805DEF7-54B1-4731-A058-D15998CD7FEE",
+          "isPending" : false,
+          "text" : "8px is right on desktop, but keep 12px on phones."
+        },
+        {
+          "attachments" : [
+
+          ],
+          "date" : -0.001291036605834961,
+          "id" : "846FC737-89B1-45C3-90A1-B003A423A581",
+          "isPending" : false,
+          "text" : "Add a short note to the docs explaining the variable."
+        }
+      ],
+      "sessionID" : "preview",
+      "status" : "completed",
+      "summary" : "Board items now sit 8px apart (12px on phones), set by a single --board-gap variable that is documented in docs/spacing.md.",
+      "title" : "Tighter board spacing",
+      "worktreePath" : "/Users/sam/.shift/worktrees/storefront/101"
+    },
+    {
+      "agent" : "claudeCode",
+      "branch" : "shift/102",
+      "createdAt" : -0.0012589693069458008,
+      "description" : "Product pages now follow the system's light or dark appearance.",
+      "id" : 102,
+      "isResolvingConflict" : false,
+      "port" : 3002,
+      "projectID" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "prompts" : [
+        {
+          "attachments" : [
+
+          ],
+          "date" : -0.001259922981262207,
+          "id" : "7E2D51EB-E1A3-4B70-98CA-C63E02A4226E",
+          "isPending" : false,
+          "text" : "Product pages ignore dark mode. Make them follow the system appearance."
+        }
+      ],
+      "sessionID" : "preview",
+      "status" : "completed",
+      "summary" : "Product pages use the theme tokens and follow the system appearance; images get a subtle border in dark mode.",
+      "title" : "Dark mode for product pages",
+      "worktreePath" : "/Users/sam/.shift/worktrees/storefront/102"
+    },
+    {
+      "agent" : "claudeCode",
+      "branch" : "shift/108",
+      "createdAt" : -0.0012569427490234375,
+      "description" : "Shows a gift card's remaining balance at checkout.",
+      "id" : 108,
+      "isResolvingConflict" : false,
+      "port" : 3008,
+      "projectID" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "prompts" : [
+        {
+          "attachments" : [
+
+          ],
+          "date" : -0.0012569427490234375,
+          "id" : "BA406408-C822-4642-9E2A-754C9412BCFB",
+          "isPending" : false,
+          "text" : "Let customers check a gift card's balance before paying with it."
+        }
+      ],
+      "sessionID" : "preview",
+      "status" : "completed",
+      "summary" : "Checkout shows the remaining balance as soon as a gift card code is entered.",
+      "title" : "Gift card balance",
+      "worktreePath" : "/Users/sam/.shift/worktrees/storefront/108"
+    },
+    {
+      "activity" : "Writing tests for WishlistButton…",
+      "agent" : "claudeCode",
+      "branch" : "shift/103",
+      "createdAt" : -0.0012519359588623047,
+      "description" : "Lets shoppers save any product to their wishlist from the grid.",
+      "id" : 103,
+      "isResolvingConflict" : false,
+      "port" : 3003,
+      "projectID" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "prompts" : [
+        {
+          "attachments" : [
+
+          ],
+          "date" : -0.0012530088424682617,
+          "id" : "096A4567-22F7-4FE7-81D1-7EDAD1B183AC",
+          "isPending" : false,
+          "text" : "Add a heart button to product cards that saves the item to the wishlist."
+        },
+        {
+          "attachments" : [
+
+          ],
+          "date" : -0.0012530088424682617,
+          "id" : "B5135C8C-0980-403B-BDF2-E90FA69E618A",
+          "isPending" : false,
+          "text" : "Fill the heart when the item is already saved, and let a second click remove it."
+        }
+      ],
+      "sessionID" : "preview",
+      "status" : "working",
+      "title" : "Wishlist button",
+      "workingSince" : -360.00125193595886,
+      "worktreePath" : "/Users/sam/.shift/worktrees/storefront/103"
+    },
+    {
+      "agent" : "claudeCode",
+      "branch" : "shift/107",
+      "createdAt" : -0.0012500286102294922,
+      "description" : "Replaces the plain empty cart message with an illustration and suggestions.",
+      "id" : 107,
+      "isResolvingConflict" : false,
+      "options" : [
+        "Recently viewed products",
+        "This week's bestsellers"
+      ],
+      "port" : 3007,
+      "projectID" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "prompts" : [
+        {
+          "attachments" : [
+
+          ],
+          "date" : -0.0012500286102294922,
+          "id" : "C7D21230-8922-4DAF-B3B3-06520468A3D1",
+          "isPending" : false,
+          "text" : "The empty cart page is just text. Make it friendlier."
+        }
+      ],
+      "question" : "Should the empty cart suggest recently viewed products, or this week's bestsellers?",
+      "sessionID" : "preview",
+      "status" : "needsInput",
+      "title" : "Empty cart illustration",
+      "worktreePath" : "/Users/sam/.shift/worktrees/storefront/107"
+    },
+    {
+      "activity" : "Converting hero images to AVIF…",
+      "agent" : "claudeCode",
+      "branch" : "shift/104",
+      "createdAt" : -0.0012469291687011719,
+      "description" : "Serves smaller, responsive hero images with a blurred placeholder.",
+      "id" : 104,
+      "isResolvingConflict" : false,
+      "port" : 3004,
+      "projectID" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "prompts" : [
+        {
+          "attachments" : [
+
+          ],
+          "date" : -0.0012469291687011719,
+          "id" : "1ACD1181-4E78-4352-8B0D-CE3DC48AF319",
+          "isPending" : false,
+          "text" : "The home page hero loads slowly. Serve responsive AVIF images with a blurred placeholder."
+        }
+      ],
+      "sessionID" : "preview",
+      "status" : "working",
+      "title" : "Faster hero images",
+      "workingSince" : -180.0012469291687,
+      "worktreePath" : "/Users/sam/.shift/worktrees/storefront/104"
+    },
+    {
+      "activity" : "Running the test suite…",
+      "agent" : "claudeCode",
+      "branch" : "shift/105",
+      "createdAt" : -0.0012450218200683594,
+      "description" : "Lets returning customers pick a saved address at checkout.",
+      "id" : 105,
+      "isResolvingConflict" : false,
+      "port" : 3005,
+      "projectID" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "prompts" : [
+        {
+          "attachments" : [
+
+          ],
+          "date" : -0.0012450218200683594,
+          "id" : "686D1289-92DC-48BC-8362-7DBCEBDC4DB0",
+          "isPending" : false,
+          "text" : "Returning customers should be able to pick a saved address at checkout."
+        }
+      ],
+      "sessionID" : "preview",
+      "status" : "working",
+      "title" : "Saved addresses at checkout",
+      "workingSince" : -660.0012450218201,
+      "worktreePath" : "/Users/sam/.shift/worktrees/storefront/105"
+    },
+    {
+      "activity" : "Adding keyboard navigation to results…",
+      "agent" : "claudeCode",
+      "branch" : "shift/106",
+      "createdAt" : -0.001242995262145996,
+      "description" : "Opens a quick product search from anywhere with ⌘K.",
+      "id" : 106,
+      "isResolvingConflict" : false,
+      "port" : 3006,
+      "projectID" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "prompts" : [
+        {
+          "attachments" : [
+
+          ],
+          "date" : -0.001242995262145996,
+          "id" : "57927B61-6FCF-4292-A574-F3AEB02C955E",
+          "isPending" : false,
+          "text" : "Add a ⌘K command palette that searches products and categories."
+        }
+      ],
+      "sessionID" : "preview",
+      "status" : "working",
+      "title" : "⌘K product search",
+      "workingSince" : -120.00124299526215,
+      "worktreePath" : "/Users/sam/.shift/worktrees/storefront/106"
+    },
+    {
+      "activity" : "Reading ProductOptions.tsx…",
+      "agent" : "claudeCode",
+      "branch" : "shift/109",
+      "createdAt" : -0.0012409687042236328,
+      "description" : "Adds a size chart shoppers can open from the size picker.",
+      "id" : 109,
+      "isResolvingConflict" : false,
+      "port" : 3009,
+      "projectID" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "prompts" : [
+        {
+          "attachments" : [
+
+          ],
+          "date" : -0.0012409687042236328,
+          "id" : "79762E17-6886-4CDA-84E6-21621D819252",
+          "isPending" : false,
+          "text" : "Add a size guide link next to the size picker that opens a chart for that product type."
+        }
+      ],
+      "sessionID" : "preview",
+      "status" : "working",
+      "title" : "Size guide on product pages",
+      "workingSince" : -60.001240968704224,
+      "worktreePath" : "/Users/sam/.shift/worktrees/storefront/109"
+    },
+    {
+      "agent" : "claudeCode",
+      "branch" : "shift/98",
+      "createdAt" : -0.0012389421463012695,
+      "description" : "Keeps the header pinned while scrolling.",
+      "id" : 98,
+      "isResolvingConflict" : false,
+      "mergedAt" : -7200.001238942146,
+      "projectID" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "prompts" : [
+        {
+          "attachments" : [
+
+          ],
+          "date" : -0.0012389421463012695,
+          "id" : "28D2BD6A-7D0A-4877-A985-E03F22F5922A",
+          "isPending" : false,
+          "text" : "Keep the header visible when scrolling down long pages."
+        }
+      ],
+      "sessionID" : "preview",
+      "status" : "merged",
+      "title" : "Sticky header on scroll",
+      "worktreePath" : "/Users/sam/.shift/worktrees/storefront/98"
+    },
+    {
+      "agent" : "claudeCode",
+      "branch" : "shift/97",
+      "createdAt" : -0.001237034797668457,
+      "description" : "Totals are computed in cents, so they're never a cent off.",
+      "id" : 97,
+      "isResolvingConflict" : false,
+      "mergedAt" : -18000.001237034798,
+      "projectID" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "prompts" : [
+        {
+          "attachments" : [
+
+          ],
+          "date" : -0.001237034797668457,
+          "id" : "2B07893A-E591-4703-AEF4-4CA7C670670D",
+          "isPending" : false,
+          "text" : "Cart totals are sometimes a cent off. Fix the rounding."
+        }
+      ],
+      "sessionID" : "preview",
+      "status" : "merged",
+      "title" : "Fix cart total rounding",
+      "worktreePath" : "/Users/sam/.shift/worktrees/storefront/97"
+    },
+    {
+      "agent" : "claudeCode",
+      "branch" : "shift/96",
+      "createdAt" : -0.0012350082397460938,
+      "description" : "Shows how far the cart is from free shipping.",
+      "id" : 96,
+      "isResolvingConflict" : false,
+      "mergedAt" : -72000.00123500824,
+      "projectID" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "prompts" : [
+        {
+          "attachments" : [
+
+          ],
+          "date" : -0.0012350082397460938,
+          "id" : "2BC31A97-DD9C-4F8B-A9D1-DA330A20E7FB",
+          "isPending" : false,
+          "text" : "Show how much more to spend for free shipping in the cart."
+        }
+      ],
+      "sessionID" : "preview",
+      "status" : "merged",
+      "title" : "Free shipping progress bar",
+      "worktreePath" : "/Users/sam/.shift/worktrees/storefront/96"
+    },
+    {
+      "agent" : "claudeCode",
+      "branch" : "shift/95",
+      "createdAt" : -0.0012329816818237305,
+      "description" : "Zooms product photos on hover and pinch.",
+      "id" : 95,
+      "isResolvingConflict" : false,
+      "mergedAt" : -93600.00123298168,
+      "projectID" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "prompts" : [
+        {
+          "attachments" : [
+
+          ],
+          "date" : -0.0012339353561401367,
+          "id" : "47A77176-29F2-4CF4-90CD-6F2118872AE5",
+          "isPending" : false,
+          "text" : "Let shoppers zoom into product photos on hover and pinch."
+        }
+      ],
+      "sessionID" : "preview",
+      "status" : "merged",
+      "title" : "Product image zoom",
+      "worktreePath" : "/Users/sam/.shift/worktrees/storefront/95"
+    },
+    {
+      "agent" : "claudeCode",
+      "branch" : "shift/94",
+      "createdAt" : -0.0012320280075073242,
+      "description" : "Emails shoppers when a sold out item returns.",
+      "id" : 94,
+      "isResolvingConflict" : false,
+      "mergedAt" : -172800.001232028,
+      "projectID" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "prompts" : [
+        {
+          "attachments" : [
+
+          ],
+          "date" : -0.0012320280075073242,
+          "id" : "1DCB4CC1-3076-4BDC-8BA1-2B3CA1724EB5",
+          "isPending" : false,
+          "text" : "Let shoppers ask for an email when a sold out item is back."
+        }
+      ],
+      "sessionID" : "preview",
+      "status" : "merged",
+      "title" : "Back in stock emails",
+      "worktreePath" : "/Users/sam/.shift/worktrees/storefront/94"
+    },
+    {
+      "activity" : "Updating the delivery worker…",
+      "agent" : "codex",
+      "branch" : "shift/201",
+      "createdAt" : -0.001230001449584961,
+      "description" : "Retries failed webhooks with backoff instead of dropping them.",
+      "id" : 201,
+      "isResolvingConflict" : false,
+      "port" : 3001,
+      "projectID" : "560B4AD4-2AA7-4AD1-BE4E-DAD00BF35795",
+      "prompts" : [
+        {
+          "attachments" : [
+
+          ],
+          "date" : -0.001230001449584961,
+          "id" : "88CDF444-AACD-4BA9-B178-5531D1FF95A5",
+          "isPending" : false,
+          "text" : "Retry failed outgoing webhooks with exponential backoff."
+        }
+      ],
+      "sessionID" : "preview",
+      "status" : "working",
+      "title" : "Retry failed webhooks",
+      "workingSince" : -480.0012300014496,
+      "worktreePath" : "/Users/sam/.shift/worktrees/storefront/201"
+    },
+    {
+      "agent" : "codex",
+      "branch" : "shift/202",
+      "createdAt" : -0.0012279748916625977,
+      "description" : "Limits each API key to 100 requests a minute.",
+      "id" : 202,
+      "isResolvingConflict" : false,
+      "port" : 3002,
+      "projectID" : "560B4AD4-2AA7-4AD1-BE4E-DAD00BF35795",
+      "prompts" : [
+        {
+          "attachments" : [
+
+          ],
+          "date" : -0.0012279748916625977,
+          "id" : "A4E0CF99-E854-45A9-9CD3-CCCD9F3ADE8F",
+          "isPending" : false,
+          "text" : "Rate limit requests per API key, 100 per minute."
+        }
+      ],
+      "sessionID" : "preview",
+      "status" : "completed",
+      "summary" : "Added a per-key token bucket in Redis; responses include RateLimit headers and 429s when exceeded.",
+      "title" : "Rate limit by API key",
+      "worktreePath" : "/Users/sam/.shift/worktrees/storefront/202"
+    },
+    {
+      "activity" : "Adding the idempotency table migration…",
+      "agent" : "codex",
+      "branch" : "shift/203",
+      "createdAt" : -0.0012259483337402344,
+      "description" : "Makes payment requests safe to retry.",
+      "id" : 203,
+      "isResolvingConflict" : false,
+      "port" : 3003,
+      "projectID" : "560B4AD4-2AA7-4AD1-BE4E-DAD00BF35795",
+      "prompts" : [
+        {
+          "attachments" : [
+
+          ],
+          "date" : -0.0012259483337402344,
+          "id" : "E386BC92-CF5A-49FC-A213-1A9E1A1139AC",
+          "isPending" : false,
+          "text" : "Accept an Idempotency-Key header on POST /payments so retries never charge twice."
+        }
+      ],
+      "sessionID" : "preview",
+      "status" : "working",
+      "title" : "Idempotency keys for payments",
+      "workingSince" : -240.00122594833374,
+      "worktreePath" : "/Users/sam/.shift/worktrees/storefront/203"
+    },
+    {
+      "activity" : "Building the bulk edit sheet…",
+      "agent" : "claudeCode",
+      "branch" : "shift/301",
+      "createdAt" : -0.001223921775817871,
+      "description" : "Changes the price of many products in one step.",
+      "id" : 301,
+      "isResolvingConflict" : false,
+      "port" : 3001,
+      "projectID" : "9FE5044B-7C15-4FF0-95FF-53B59F9A3285",
+      "prompts" : [
+        {
+          "attachments" : [
+
+          ],
+          "date" : -0.001223921775817871,
+          "id" : "0500EC4D-15D7-4BD1-9F14-8157D89CD1E9",
+          "isPending" : false,
+          "text" : "Let staff select several products and change their prices at once."
+        }
+      ],
+      "sessionID" : "preview",
+      "status" : "working",
+      "title" : "Bulk edit product prices",
+      "workingSince" : -420.0012239217758,
+      "worktreePath" : "/Users/sam/.shift/worktrees/storefront/301"
+    },
+    {
+      "agent" : "claudeCode",
+      "branch" : "shift/302",
+      "createdAt" : -0.0012220144271850586,
+      "description" : "Downloads the orders in view as a CSV file.",
+      "id" : 302,
+      "isResolvingConflict" : false,
+      "port" : 3002,
+      "projectID" : "9FE5044B-7C15-4FF0-95FF-53B59F9A3285",
+      "prompts" : [
+        {
+          "attachments" : [
+
+          ],
+          "date" : -0.0012229681015014648,
+          "id" : "1D17EDB6-BA0D-4778-BC1F-795F91853701",
+          "isPending" : false,
+          "text" : "Add an Export button to the orders table that downloads the filtered orders as CSV."
+        }
+      ],
+      "sessionID" : "preview",
+      "status" : "completed",
+      "summary" : "The orders table has an Export button that downloads the current filter as CSV.",
+      "title" : "Export orders as CSV",
+      "worktreePath" : "/Users/sam/.shift/worktrees/storefront/302"
+    },
+    {
+      "activity" : "Updating the refund dialog…",
+      "agent" : "claudeCode",
+      "branch" : "shift/303",
+      "createdAt" : -0.0012209415435791016,
+      "description" : "Records why each refund was made.",
+      "id" : 303,
+      "isResolvingConflict" : false,
+      "port" : 3003,
+      "projectID" : "9FE5044B-7C15-4FF0-95FF-53B59F9A3285",
+      "prompts" : [
+        {
+          "attachments" : [
+
+          ],
+          "date" : -0.0012209415435791016,
+          "id" : "79F5A579-E403-4CDE-9953-2BABD820A25B",
+          "isPending" : false,
+          "text" : "Require a reason when staff refund an order, and show it in the order timeline."
+        }
+      ],
+      "sessionID" : "preview",
+      "status" : "working",
+      "title" : "Refund reason field",
+      "workingSince" : -120.00122094154358,
+      "worktreePath" : "/Users/sam/.shift/worktrees/storefront/303"
+    },
+    {
+      "activity" : "Building the search index…",
+      "agent" : "claudeCode",
+      "branch" : "shift/401",
+      "createdAt" : -0.001219034194946289,
+      "description" : "Adds full-text search across every guide.",
+      "id" : 401,
+      "isResolvingConflict" : false,
+      "port" : 3001,
+      "projectID" : "80DD8A5B-52EF-43C9-9904-17ABD0159130",
+      "prompts" : [
+        {
+          "attachments" : [
+
+          ],
+          "date" : -0.001219034194946289,
+          "id" : "F5F019C7-1C08-4ECF-B49F-07CFBD41767D",
+          "isPending" : false,
+          "text" : "Add full-text search across every guide."
+        }
+      ],
+      "sessionID" : "preview",
+      "status" : "working",
+      "title" : "Search across all guides",
+      "workingSince" : -300.00121903419495,
+      "worktreePath" : "/Users/sam/.shift/worktrees/storefront/401"
+    },
+    {
+      "activity" : "Styling the button…",
+      "agent" : "claudeCode",
+      "branch" : "shift/402",
+      "createdAt" : -0.0012170076370239258,
+      "description" : "Copies a code block with one click.",
+      "id" : 402,
+      "isResolvingConflict" : false,
+      "port" : 3002,
+      "projectID" : "80DD8A5B-52EF-43C9-9904-17ABD0159130",
+      "prompts" : [
+        {
+          "attachments" : [
+
+          ],
+          "date" : -0.0012170076370239258,
+          "id" : "F5230A97-BB64-496F-9640-B2B7BB095B4C",
+          "isPending" : false,
+          "text" : "Add a copy button to every code block."
+        }
+      ],
+      "sessionID" : "preview",
+      "status" : "working",
+      "title" : "Copy button on code blocks",
+      "workingSince" : -180.00121700763702,
+      "worktreePath" : "/Users/sam/.shift/worktrees/storefront/402"
+    }
+  ],
+  "usage" : {
+    "claudeCode" : {
+      "windows" : [
+        {
+          "name" : "5-hour",
+          "resetsAt" : -1117.7858519554138,
+          "usedPercent" : 0
+        }
+      ]
+    }
+  }
+}

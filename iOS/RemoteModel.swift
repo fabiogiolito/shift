@@ -14,6 +14,10 @@ final class RemoteModel {
     typealias Link = ShiftClient.Link
 
     private(set) var clients: [ShiftClient] = []
+    /// The sample projects in `Demo.json`, shown with no Mac: for App Review, and to look around before pairing.
+    /// Nothing is sent anywhere. Not kept: the next launch is back to pairing.
+    private var demo: RemoteSnapshot?
+    var isDemo: Bool { demo != nil }
     /// A link opened from a Mac's QR code, until the user agrees to it.
     var proposedPairing: Pairing?
     var lastError: String?
@@ -30,6 +34,11 @@ final class RemoteModel {
     init() {
         notifier.onOpen = { [weak self] in self?.openedTask = $0 }
         #if DEBUG
+        // Screenshots for the App Store (scripts/ios-screenshots.sh).
+        if ProcessInfo.processInfo.environment["SHIFT_DEMO"] != nil {
+            startDemo()
+            return
+        }
         // scripts/build.sh launches a simulator build at its own Mac build, with no pairing.
         if let server = ProcessInfo.processInfo.environment["SHIFT_SERVER"], let direct = Pairing(shiftServer: server) {
             add(direct)
@@ -44,6 +53,7 @@ final class RemoteModel {
     /// Every Mac's state as one, as the views read it.
     /// ponytail: merged on every read; cache it if many Macs with many tasks ever make the phone slow.
     var state: RemoteSnapshot {
+        if let demo { return demo }
         guard clients.count > 1 else { return clients.first?.state ?? RemoteSnapshot() }
         var merged = RemoteSnapshot()
         for state in clients.map(\.state) {
@@ -66,10 +76,12 @@ final class RemoteModel {
     }
 
     /// A snapshot arrived from at least one Mac.
-    var hasState: Bool { clients.contains(where: \.hasState) }
+    var hasState: Bool { isDemo || clients.contains(where: \.hasState) }
 
     /// All the Macs together: online if any is, refused or offline only if every one is.
     var link: Link {
+        // Online, so its buttons work; `perform` answers them.
+        if isDemo { return .online }
         let links = clients.map(\.link)
         if links.contains(.online) { return .online }
         if links.contains(.connecting) { return .connecting }
@@ -119,6 +131,7 @@ final class RemoteModel {
     /// Adds the Mac, beside the others. Once it says which Mac it is, one already paired with that's still working is
     /// kept instead; one that was refused (revoked) is replaced.
     func pair(_ new: Pairing) {
+        demo = nil
         clients.filter { $0.pairing.server == new.server }.forEach(forget)
         let client = add(new)
         save()
@@ -165,6 +178,14 @@ final class RemoteModel {
         Keychain.save(clients.map(\.pairing))
     }
 
+    func startDemo() {
+        guard let url = Bundle.main.url(forResource: "Demo", withExtension: "json"), let data = try? Data(contentsOf: url) else { return }
+        demo = RemoteSnapshot.demo(data)
+    }
+
+    /// Back to pairing.
+    func endDemo() { demo = nil }
+
     // MARK: Connection
 
     /// Coming back to the foreground: don't wait out the delay before the next try.
@@ -178,6 +199,10 @@ final class RemoteModel {
     /// `quietly`: a failure isn't shown, for things the user didn't ask for.
     @discardableResult
     private func perform(_ command: RemoteCommand, quietly: Bool = false) async -> RemoteResult? {
+        if isDemo {
+            if !quietly { lastError = Self.notInDemo }
+            return nil
+        }
         guard let client = clients.first(where: { $0.owns(command) }) ?? (clients.count == 1 ? clients.first : nil) else {
             if !quietly { lastError = "That isn't on a Mac this iPhone is connected to." }
             return nil
@@ -186,6 +211,8 @@ final class RemoteModel {
         if let error, !quietly { lastError = error }
         return result
     }
+
+    static let notInDemo = "Not available in the demo. Connect to your Mac to use Shift."
 
     /// The new task, with the project's default agent. nil if it couldn't be started, having said why.
     func createTask(projectID: UUID, prompt: String, attachments: [String], baseBranch: String? = nil) async -> Int? {
@@ -268,7 +295,7 @@ final class RemoteModel {
 
     /// Whether the task has a dev server to preview. Servers start on demand, so a stopped one counts.
     func canPreview(_ task: TaskItem) -> Bool {
-        guard !task.status.isClosed, let project = state.projects.first(where: { $0.id == task.projectID }) else { return false }
+        guard !isDemo, !task.status.isClosed, let project = state.projects.first(where: { $0.id == task.projectID }) else { return false }
         return !project.isApp && !project.serversOff
     }
 
@@ -342,7 +369,7 @@ final class RemoteModel {
     }
 
     func changes(taskID: Int) async -> DiffSummary? {
-        guard case .changes(let changes)? = await perform(.loadChanges(taskID: taskID)) else { return nil }
+        guard case .changes(let changes)? = await perform(.loadChanges(taskID: taskID), quietly: isDemo) else { return nil }
         return changes
     }
 
