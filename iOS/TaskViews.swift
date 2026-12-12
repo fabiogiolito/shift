@@ -53,7 +53,8 @@ struct ProjectsView: View {
                 .contentMargins(.top, 16, for: .scrollContent)
             }
         }
-        .navigationTitle("Projects")
+        // None while waiting for the Mac: the message is the whole screen.
+        .navigationTitle(model.hasState ? "Projects" : "")
         .toolbar {
             Menu("More", systemImage: "ellipsis") {
                 Button("Forget This Mac", role: .destructive) { confirmingForget = true }
