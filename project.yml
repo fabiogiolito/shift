@@ -9,7 +9,8 @@ options:
     icon:
       file: true
       buildPhase: resources
-# Both apps ship the same version and build number. scripts/release.sh bumps them.
+# The Mac app's version; the iPhone app has its own, in its target. Both share the build number.
+# scripts/release.sh bumps them, finding each version by its indentation.
 settings:
   base:
     MARKETING_VERSION: "0.2.23"
@@ -111,6 +112,7 @@ targets:
           NSAllowsLocalNetworking: true
     settings:
       base:
+        MARKETING_VERSION: "1.0"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
