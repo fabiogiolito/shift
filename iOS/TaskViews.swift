@@ -206,6 +206,10 @@ struct TaskListView: View {
             Text("Conflicting files:\n\(pullConflicts.joined(separator: "\n"))\n\nNothing was changed. A new task's agent can merge the remote's \(project?.baseBranch ?? "") and resolve it, then you merge that task.")
         }
         .navigationDestination(isPresented: $isCreating) { NewTaskView(projectID: projectID) }
+        #if DEBUG
+        // SHIFT_OPEN `…,new`: the new task screen, for screenshots.
+        .onAppear { if ProcessInfo.processInfo.environment["SHIFT_OPEN"]?.split(separator: ",").contains("new") == true { isCreating = true } }
+        #endif
     }
 
     private func searchMac() async {
@@ -409,6 +413,8 @@ private struct NewTaskView: View {
     /// The branch it starts from, if not the project's.
     @State private var base: String?
     @State private var branches: [String] = []
+    /// The agent and model it runs on, if not the project's. Model "": the agent's own default.
+    @State private var agentModel: (agent: AgentKind, model: String)?
     /// Sent `/schedule …`: the chat drafts it, and the schedule form opens on the Mac.
     @State private var showsChat = false
 
@@ -424,7 +430,7 @@ private struct NewTaskView: View {
             Color.clear
                 .safeAreaBar(edge: .bottom) {
                     PromptBar(placeholder: "What should it do?", focusesOnAppear: true, commands: [.plan, .schedule],
-                              accessory: AnyView(branchMenu), projectID: projectID) { text, attachments in
+                              accessory: AnyView(HStack(spacing: 0) { modelMenu; branchMenu }), projectID: projectID) { text, attachments in
                         // As on the Mac: a plan to review before any task, drafted from the idea; blank without one.
                         if let idea = Prompt.command("plan", text) {
                             planID = await model.createPlan(projectID: projectID, idea: idea, attachments: attachments)
@@ -437,7 +443,8 @@ private struct NewTaskView: View {
                             showsChat = await model.sendChat(projectID: projectID, text: text, attachments: attachments)
                             return showsChat
                         }
-                        taskID = await model.createTask(projectID: projectID, prompt: text, attachments: attachments, baseBranch: base)
+                        taskID = await model.createTask(projectID: projectID, prompt: text, attachments: attachments, baseBranch: base,
+                                                         agent: agentModel?.agent, model: agentModel?.model)
                         return taskID != nil
                     }
                 }
@@ -446,6 +453,37 @@ private struct NewTaskView: View {
                 .task(id: model.link) {
                     if model.link == .online { branches = await model.branches(projectID: projectID) }
                 }
+        }
+    }
+
+    /// As the Mac's footer: a section per installed agent with its models. Hidden for a Mac from before it sends them.
+    @ViewBuilder private var modelMenu: some View {
+        if let project = model.state.projects.first(where: { $0.id == projectID }), let models = model.state.models, !models.isEmpty {
+            let current = agentModel ?? (project.defaultAgent, project.models[project.defaultAgent] ?? "")
+            let name = current.model.isEmpty ? (models.count > 1 ? current.agent.displayName : "Default")
+                : models[current.agent]?.first { $0.id == current.model }?.name ?? current.model
+            Menu {
+                ForEach(AgentKind.allCases.filter { models[$0] != nil }) { kind in
+                    Section(kind.displayName) {
+                        ForEach([AgentModel(id: "", name: "Default model")] + (models[kind] ?? [])) { option in
+                            Button { agentModel = (kind, option.id) } label: {
+                                if kind == current.agent && option.id == current.model { Label(option.name, systemImage: "checkmark") }
+                                else { Text(option.name) }
+                            }
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "cpu")
+                    Text(name).lineLimit(1)
+                }
+                .font(.subheadline)
+                .foregroundStyle(Color.secondary)
+                .padding(.horizontal, 6)
+                .frame(height: 30)
+            }
+            .accessibilityLabel("Model: \(name)")
         }
     }
 

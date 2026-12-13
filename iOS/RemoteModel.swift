@@ -71,6 +71,8 @@ final class RemoteModel {
             merged.pushStates = (merged.pushStates ?? [:]).merging(state.pushStates ?? [:]) { $1 }
             merged.plans = (merged.plans ?? []) + (state.plans ?? [])
             merged.planActivity = (merged.planActivity ?? [:]).merging(state.planActivity ?? [:]) { $1 }
+            // ponytail: one list per agent for every Mac; per Mac if they ever offer different models.
+            if let models = state.models { merged.models = (merged.models ?? [:]).merging(models) { $1 } }
         }
         return merged
     }
@@ -214,10 +216,12 @@ final class RemoteModel {
 
     static let notInDemo = "Not available in the demo. Connect to your Mac to use Shift."
 
-    /// The new task, with the project's default agent. nil if it couldn't be started, having said why.
-    func createTask(projectID: UUID, prompt: String, attachments: [String], baseBranch: String? = nil) async -> Int? {
-        guard case .taskID(let id)? = await perform(.createTask(projectID: projectID, prompt: prompt, attachments: attachments, agent: nil,
-                                                                baseBranch: baseBranch)) else { return nil }
+    /// The new task. `agent` and `model` nil: the project's; `model` "": the agent's own default.
+    /// nil if it couldn't be started, having said why.
+    func createTask(projectID: UUID, prompt: String, attachments: [String], baseBranch: String? = nil,
+                    agent: AgentKind? = nil, model: String? = nil) async -> Int? {
+        guard case .taskID(let id)? = await perform(.createTask(projectID: projectID, prompt: prompt, attachments: attachments, agent: agent,
+                                                                baseBranch: baseBranch, model: model)) else { return nil }
         if id == nil { lastError = "Your Mac couldn't start this task." }
         return id
     }

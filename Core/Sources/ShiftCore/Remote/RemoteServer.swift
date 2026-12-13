@@ -185,6 +185,7 @@ public final class RemoteServer {
         snapshot.pushStates = model.pushStates
         snapshot.plans = model.plans
         snapshot.planActivity = model.planActivity
+        snapshot.models = model.models.filter { model.installedAgents[$0.key] != nil }
         return snapshot
     }
 
@@ -276,9 +277,9 @@ public final class RemoteServer {
 
     private func run(_ command: RemoteCommand, on model: AppModel) async -> Result<RemoteResult, Error> {
         switch command {
-        case .createTask(let projectID, let prompt, let attachments, let agent, let base):
+        case .createTask(let projectID, let prompt, let attachments, let agent, let base, let agentModel):
             return .success(.taskID(model.createTask(projectID: projectID, prompt: prompt, attachments: attachments, agent: agent,
-                                                     baseBranch: base)))
+                                                     baseBranch: base, model: agentModel)))
         case .sendPrompt(let id, let text, let attachments): model.sendPrompt(taskID: id, text: text, attachments: attachments)
         case .answerApproval(let id, let allow): model.answerApproval(taskID: id, allow: allow)
         case .stop(let id): model.stop(taskID: id)

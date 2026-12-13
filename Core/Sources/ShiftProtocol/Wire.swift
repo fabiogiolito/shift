@@ -65,7 +65,9 @@ public struct CommandRequest: Codable, Equatable, Sendable {
 /// `AppModel`'s public methods, one to one. Project settings and adding projects aren't here: those stay on the Mac.
 public enum RemoteCommand: Codable, Equatable, Sendable {
     /// `baseBranch` nil means the project's. A Mac from before it starts from the project's.
-    case createTask(projectID: UUID, prompt: String, attachments: [String], agent: AgentKind?, baseBranch: String? = nil)
+    /// `model` nil means the project's for the agent, "" the agent's own default. A Mac from before it uses the project's.
+    case createTask(projectID: UUID, prompt: String, attachments: [String], agent: AgentKind?, baseBranch: String? = nil,
+                    model: String? = nil)
     case sendPrompt(taskID: Int, text: String, attachments: [String])
     case answerApproval(taskID: Int, allow: Bool)
     case stop(taskID: Int)
@@ -184,6 +186,8 @@ public enum ServerMessage: Codable, Equatable, Sendable {
     /// All of them, whenever any changes. An older phone skips these.
     case plans([Plan])
     case planActivity([UUID: String])
+    /// Whenever they change. An older phone skips it.
+    case models([AgentKind: [AgentModel]])
     /// One reply per `.command`: a result, or why there is none.
     case reply(id: Int, result: RemoteResult?, error: String?)
     /// Bytes of a subscribed log, from `offset`.
@@ -213,6 +217,8 @@ public struct RemoteSnapshot: Codable, Equatable, Sendable {
     public var plans: [Plan]?
     /// What the agent is doing in each plan it's writing. No entry: not writing it.
     public var planActivity: [UUID: String]?
+    /// What a new task can run on, per installed agent. Nil: an older Mac.
+    public var models: [AgentKind: [AgentModel]]?
 
     public init() {}
 
@@ -245,6 +251,7 @@ public struct RemoteSnapshot: Codable, Equatable, Sendable {
         if pushStates != old.pushStates { messages.append(.pushStates(pushStates ?? [:])) }
         if plans != old.plans { messages.append(.plans(plans ?? [])) }
         if planActivity != old.planActivity { messages.append(.planActivity(planActivity ?? [:])) }
+        if models != old.models { messages.append(.models(models ?? [:])) }
         return messages
     }
 
@@ -270,6 +277,7 @@ public struct RemoteSnapshot: Codable, Equatable, Sendable {
         case .pushStates(let states): pushStates = states
         case .plans(let plans): self.plans = plans
         case .planActivity(let activity): planActivity = activity
+        case .models(let models): self.models = models
         case .hello, .reply, .log: break
         }
     }
@@ -371,7 +379,7 @@ extension RemoteCommand {
 
     public var subject: Subject {
         switch self {
-        case .createTask(let id, _, _, _, _), .push(let id), .sendChat(let id, _, _), .answerChatApproval(let id, _), .stopChat(let id),
+        case .createTask(let id, _, _, _, _, _), .push(let id), .sendChat(let id, _, _), .answerChatApproval(let id, _), .stopChat(let id),
              .newChat(let id), .baseServerURL(let id), .branches(let id), .pull(let id), .fixPullConflict(let id),
              .projectIcon(let id), .searchTasks(let id, _), .createPlan(let id, _, _):
             .project(id)

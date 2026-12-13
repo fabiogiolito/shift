@@ -31,7 +31,7 @@ struct RootView: View {
     @State private var compactColumn = NavigationSplitViewColumn.sidebar
 
     #if DEBUG
-    /// SHIFT_OPEN, to reach a screen without taps (screenshots): `project=<id>,schedule=<id>,plan=<id>,chat=<project id>,task=<number>`, in order.
+    /// SHIFT_OPEN, to reach a screen without taps (screenshots): `project=<id>,schedule=<id>,plan=<id>,chat=<project id>,task=<number>`, in order `new` after a project: its new task screen.
     private func openDebugPath() {
         for item in (ProcessInfo.processInfo.environment["SHIFT_OPEN"] ?? "").split(separator: ",") {
             let parts = item.split(separator: "=", maxSplits: 1).map(String.init)
