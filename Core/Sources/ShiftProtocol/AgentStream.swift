@@ -15,7 +15,7 @@ package enum OutcomeProtocol {
     /// The agent's login expired or it was signed out ("Failed to authenticate", "Not logged in · Please run /login").
     // ponytail: matched on the agents' wording.
     package static func isSignedOut(_ error: String) -> Bool {
-        error.range(of: "failed to authenticate|run /login|not logged in|auth login|codex login|oauth token (has )?expired|invalid api key",
+        error.range(of: "failed to authenticate|run /login|not logged in|auth login|codex login|oauth token (has )?expired|invalid api key|api key not valid|api key is missing",
                     options: [.regularExpression, .caseInsensitive]) != nil
     }
 
@@ -64,6 +64,9 @@ package struct TurnState: Equatable {
     /// Follow-ups whose steer came too late for the turn; they start the next turn instead.
     package var unsteered: [String] = []
     package var nextRequestID = 100
+
+    /// Gemini CLI: the message arriving in pieces, whole once a tool call or the end of the turn comes.
+    package var text = ""
 }
 
 package func jsonLine(_ object: Any) -> String {
@@ -290,5 +293,138 @@ package enum CodexStream {
         guard let message else { return nil }
         guard let object = jsonObject(message) else { return message }
         return (object["error"] as? [String: Any])?["message"] as? String ?? object["message"] as? String ?? message
+    }
+}
+
+// MARK: - Gemini CLI
+
+/// `gemini --acp`: the Agent Client Protocol, JSON-RPC 2.0 over stdin/stdout, one message per line.
+package enum GeminiStream {
+    package static let initialize = jsonLine(["jsonrpc": "2.0", "id": 1, "method": "initialize",
+                                              "params": ["protocolVersion": 1, "clientCapabilities": [String: Any]()]])
+
+    /// Drives one turn: initialize (1) → new or loaded session (2) → the prompt (3) → its updates and permission
+    /// requests → the prompt's response, then stdin closes. A loaded session first replays its history as updates,
+    /// before its response: `turnID` is only set once the prompt is sent, and nothing before counts.
+    /// A follow-up can't join a turn in progress (a second prompt cancels the first), so it waits for the next run.
+    package static func parse(_ line: String, _ state: inout TurnState, prompt: String, resume: String?, cwd: String,
+                              manual: Bool = true) -> String? {
+        guard let message = jsonObject(line) else { return nil }
+        let params = message["params"] as? [String: Any] ?? [:]
+
+        guard let method = message["method"] as? String else {
+            // A response to one of our requests.
+            let id = message["id"] as? Int
+            if let error = message["error"] as? [String: Any] {
+                flush(&state)
+                state.cliFailed = true
+                state.error = readable(error["message"] as? String) ?? "Gemini CLI refused the request."
+                state.turnID = nil
+                state.closeInput = true
+            } else if id == 1 {
+                var session: [String: Any] = ["cwd": cwd, "mcpServers": [Any]()]
+                session["sessionId"] = resume
+                state.outgoing = [jsonLine(["jsonrpc": "2.0", "id": 2, "method": resume == nil ? "session/new" : "session/load",
+                                            "params": session])]
+            } else if id == 2 {
+                let session = (message["result"] as? [String: Any])?["sessionId"] as? String ?? resume ?? ""
+                state.sessionID = session
+                state.turnID = "3"
+                state.outgoing = [jsonLine(["jsonrpc": "2.0", "id": 3, "method": "session/prompt", "params": [
+                    "sessionId": session, "prompt": [["type": "text", "text": prompt]]]])]
+            } else if id == 3 {
+                flush(&state)
+                state.turnID = nil
+                state.closeInput = true
+            }
+            return nil
+        }
+
+        if let id = message["id"] {
+            // A request from the agent.
+            guard method == "session/request_permission" else {
+                // We offer no file system or terminal of our own; refuse rather than hang.
+                state.outgoing = [jsonLine(["jsonrpc": "2.0", "id": id, "error": ["code": -32601, "message": "Not supported by Shift."]])]
+                return nil
+            }
+            if manual {
+                state.approvals.append(.init(id: "\(id)", summary: approvalSummary(params["toolCall"] as? [String: Any] ?? [:], cwd: cwd)))
+            } else {
+                // Nobody is asked outside Manual: whatever would still prompt is denied.
+                state.outgoing = [permissionReply(params, id: id, allow: false)]
+            }
+            return nil
+        }
+
+        guard method == "session/update", state.turnID != nil else { return nil }
+        let update = params["update"] as? [String: Any] ?? [:]
+        switch update["sessionUpdate"] as? String {
+        case "agent_message_chunk":
+            // After a retry the message starts over.
+            if (update["_meta"] as? [String: Any])?["reset"] as? Bool == true { state.text = "" }
+            if let text = (update["content"] as? [String: Any])?["text"] as? String, !text.hasPrefix("[MODE_UPDATE]") {
+                state.text += text
+            }
+        case "tool_call":
+            flush(&state)
+            return activity(update)
+        default:
+            break
+        }
+        return nil
+    }
+
+    /// The message so far is whole.
+    package static func flush(_ state: inout TurnState) {
+        if !state.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { state.finalMessage = state.text }
+        state.text = ""
+    }
+
+    /// Answers a `session/request_permission` with the option of the kind asked for, by its id: once, never always.
+    package static func permissionReply(_ params: [String: Any], id: Any, allow: Bool) -> String {
+        let kind = allow ? "allow_once" : "reject_once"
+        let option = (params["options"] as? [[String: Any]])?.first { $0["kind"] as? String == kind }?["optionId"] as? String
+        return jsonLine(["jsonrpc": "2.0", "id": id, "result": ["outcome": [
+            "outcome": "selected", "optionId": option ?? (allow ? "proceed_once" : "cancel")]]])
+    }
+
+    /// The file a tool call is about, relative to `cwd` when it's inside it.
+    package static func path(_ toolCall: [String: Any], cwd: String = "") -> String? {
+        guard let path = (toolCall["locations"] as? [[String: Any]])?.first?["path"] as? String else { return nil }
+        return !cwd.isEmpty && path.hasPrefix(cwd + "/") ? String(path.dropFirst(cwd.count + 1)) : path
+    }
+
+    package static func approvalSummary(_ toolCall: [String: Any], cwd: String) -> String {
+        let title = toolCall["title"] as? String ?? ""
+        switch toolCall["kind"] as? String {
+        case "execute": return ShiftProtocol.approvalSummary("Run", title.isEmpty ? "a command" : title)
+        case "edit", "delete", "move": return ShiftProtocol.approvalSummary("Edit", path(toolCall, cwd: cwd) ?? "files")
+        case "fetch": return "Fetch \(OutcomeProtocol.short(title.isEmpty ? "a web page" : title, limit: 80))"
+        default: return "Use \(OutcomeProtocol.short(title.isEmpty ? "a tool" : title, limit: 60))"
+        }
+    }
+
+    package static func activity(_ toolCall: [String: Any]) -> String? {
+        let title = toolCall["title"] as? String ?? ""
+        switch toolCall["kind"] as? String {
+        case "execute": return title.isEmpty ? nil : OutcomeProtocol.short("Running \(title)".components(separatedBy: .newlines)[0], limit: 80)
+        case "read": return "Reading \(fileName(path(toolCall)) ?? "files")"
+        case "edit", "delete", "move": return "Editing \(fileName(path(toolCall)) ?? "files")"
+        case "search": return "Searching the code…"
+        case "fetch": return "Searching the web…"
+        default: return nil
+        }
+    }
+
+    /// Gemini CLI wraps API errors as JSON in a string, sometimes twice; dig out the human message.
+    package static func readable(_ message: String?) -> String? {
+        guard var message else { return nil }
+        for _ in 0..<4 {
+            guard let object = jsonObject(message.trimmingCharacters(in: .whitespacesAndNewlines)),
+                  let inner = (object["error"] as? [String: Any])?["message"] as? String ?? object["message"] as? String,
+                  inner != message else { break }
+            message = inner
+        }
+        return message
     }
 }

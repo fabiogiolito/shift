@@ -30,7 +30,19 @@ public enum MacSetup {
                   let date = try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(String(expires)) else { return true }
             return date > .now
         case .codex: return await run(["codex", "login", "status"]).output.contains("Logged in")
+        case .gemini: return isGeminiSignedIn()
         }
+    }
+
+    /// Gemini CLI has no status command: its Google sign-in is ~/.gemini/oauth_creds.json, an API key an environment
+    /// variable, in the login shell or in ~/.gemini/.env.
+    static func isGeminiSignedIn() -> Bool {
+        let environment = AgentEnvironment.loginShell
+        if ["GEMINI_API_KEY", "GOOGLE_API_KEY"].contains(where: { environment[$0]?.isEmpty == false })
+            || environment["GOOGLE_GENAI_USE_VERTEXAI"] == "true" { return true }
+        let home = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".gemini")
+        if FileManager.default.fileExists(atPath: home.appendingPathComponent("oauth_creds.json").path) { return true }
+        return (try? String(contentsOf: home.appendingPathComponent(".env"), encoding: .utf8))?.contains("GEMINI_API_KEY=") == true
     }
 
     /// The global Git name and email, "" when unset.
@@ -98,7 +110,8 @@ public enum MacSetup {
         guard await hasNode() else { throw Failure("Node.js installed, but Shift can't find it.") }
     }
 
-    /// Claude Code with its own installer (to ~/.local/bin); Codex with npm into ~/.local, installing Node first.
+    /// Claude Code with its own installer (to ~/.local/bin); Codex and Gemini CLI with npm into ~/.local, installing Node
+    /// first. (Gemini CLI's Homebrew formula is deprecated.)
     public static func install(_ agent: AgentKind) async throws {
         switch agent {
         case .claudeCode:
@@ -106,14 +119,18 @@ public enum MacSetup {
         case .codex:
             if !(await hasNode()) { try await installNode() }
             try await runOrFail(["npm", "install", "--global", "--prefix", localPrefix, "@openai/codex"], minutes: 10)
+        case .gemini:
+            if !(await hasNode()) { try await installNode() }
+            try await runOrFail(["npm", "install", "--global", "--prefix", localPrefix, "@google/gemini-cli"], minutes: 10)
         }
         AgentEnvironment.reload()
         guard await isInstalled(agent) else { throw Failure("\(agent.displayName) installed, but Shift can't find it.") }
     }
 
-    /// Opens Terminal with the sign-in command, then waits for it.
+    /// Opens Terminal with the sign-in command, then waits for it. Gemini CLI has none: run on its own the first time,
+    /// it asks how to sign in (Google account, or an API key) and then stays open, to be quit with /quit.
     public static func signIn(_ agent: AgentKind) async throws {
-        openInTerminal(path(of: agent.executableName) + (agent == .claudeCode ? " auth login" : " login"))
+        openInTerminal(path(of: agent.executableName) + [.claudeCode: " auth login", .codex: " login"][agent, default: ""])
         try await wait(minutes: 15, "Sign-in didn't finish.") { await isSignedIn(agent) }
     }
 
@@ -247,7 +264,7 @@ public enum MacSetup {
     // MARK: - Helpers
 
     /// The tool's full path on Shift's PATH, quoted, for Terminal: a new Mac's shell doesn't have ~/.local/bin, where
-    /// Claude Code and Codex are installed. The bare name when it isn't found.
+    /// the agents are installed. The bare name when it isn't found.
     static func path(of tool: String) -> String {
         let directories = (AgentEnvironment.loginShell["PATH"] ?? "").split(separator: ":")
         let found = directories.map { "\($0)/\(tool)" }.first(where: FileManager.default.isExecutableFile(atPath:))

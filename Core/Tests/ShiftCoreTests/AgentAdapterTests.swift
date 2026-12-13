@@ -544,6 +544,7 @@ final class AgentAdapterTests: XCTestCase {
 
     func testLiveClaudeCode() async throws { try await live(ClaudeCodeAdapter()) }
     func testLiveCodex() async throws { try await live(CodexAdapter()) }
+    func testLiveGemini() async throws { try await live(GeminiAdapter()) }
 
     /// Runs a real turn in a worktree of a throwaway repo, then resumes the session.
     func testLiveClaudeCodeFullAccessReachesTheNetwork() async throws { try await liveNetwork(ClaudeCodeAdapter()) }
@@ -616,6 +617,7 @@ final class AgentAdapterTests: XCTestCase {
 
     func testLiveClaudeCodeOptions() async throws { try await liveOptions(ClaudeCodeAdapter()) }
     func testLiveCodexOptions() async throws { try await liveOptions(CodexAdapter()) }
+    func testLiveGeminiOptions() async throws { try await liveOptions(GeminiAdapter()) }
 
     /// A prompt that forces a question comes back as needs_input with suggested replies.
     private func liveOptions(_ adapter: AgentAdapter) async throws {
@@ -636,6 +638,7 @@ final class AgentAdapterTests: XCTestCase {
     func testLiveCodexAuto() async throws { try await liveAuto(CodexAdapter()) }
     func testLiveClaudeCodeManual() async throws { try await liveManual(ClaudeCodeAdapter()) }
     func testLiveCodexManual() async throws { try await liveManual(CodexAdapter()) }
+    func testLiveGeminiManual() async throws { try await liveManual(GeminiAdapter()) }
 
     /// A worktree of a throwaway repo in a temp directory, removed by the caller's `defer`.
     private func scratchWorktree() throws -> (root: URL, worktree: URL) {

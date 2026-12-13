@@ -170,6 +170,8 @@ struct AgentModelMenu: View {
                 // Its session is the agent's own: switching starts a new one, so not in the middle of a turn.
                 .disabled(!installed || (kind != agent && task?.status == .working))
             }
+            // Opening the menu lists the models again: an agent updated since may offer new ones.
+            .onAppear { Task { await model.reloadModels() } }
         } label: {
             // Always the model, never just the agent: the icon says which agent.
             let name = model.modelName(modelID, for: agent)
@@ -274,7 +276,13 @@ private extension AgentUsage.Window {
 
 extension AgentKind {
     /// Monochrome template mark in the asset catalog, sized like a symbol at body size.
-    var icon: String { self == .claudeCode ? "agent-claude" : "agent-codex" }
+    var icon: String {
+        switch self {
+        case .claudeCode: "agent-claude"
+        case .codex: "agent-codex"
+        case .gemini: "agent-gemini"
+        }
+    }
 }
 
 extension Project {

@@ -9,7 +9,8 @@ public enum Wire {
     /// Say what you speak; never refuse a peer over it. Bump it when a peer may want to adapt to the difference.
     /// 2: knows the `archived` task status. A Mac sends a peer that hasn't said so archived tasks as merged.
     /// 3: a Mac's hello says which Mac it is, and Macs connect to other Macs as phones do.
-    public static let version = 3
+    /// 4: knows the Gemini CLI agent. A Mac sends a peer that hasn't said so no Gemini models, and its tasks as Claude Code's.
+    public static let version = 4
     public static let socketPath = "/ws"
     /// POST an image's bytes here, `?name=photo.jpg`. The reply is `AttachmentUploaded`.
     /// GET one back, `?name=` the last component of its path.

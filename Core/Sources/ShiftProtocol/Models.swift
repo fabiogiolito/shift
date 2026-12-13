@@ -1,11 +1,29 @@
 import Foundation
 
 public enum AgentKind: String, Codable, CodingKeyRepresentable, CaseIterable, Sendable, Identifiable {
-    case claudeCode, codex
+    case claudeCode, codex, gemini
 
     public var id: String { rawValue }
-    public var displayName: String { self == .claudeCode ? "Claude Code" : "Codex" }
-    public var executableName: String { self == .claudeCode ? "claude" : "codex" }
+    public var displayName: String {
+        switch self {
+        case .claudeCode: "Claude Code"
+        case .codex: "Codex"
+        case .gemini: "Gemini CLI"
+        }
+    }
+    public var executableName: String {
+        switch self {
+        case .claudeCode: "claude"
+        case .codex: "codex"
+        case .gemini: "gemini"
+        }
+    }
+
+    /// An agent from a newer peer decodes as Claude Code, so an older build shows its task instead of failing on the
+    /// whole message. A Mac sends a peer from before Wire 4 Gemini as that too (`RemoteServer`).
+    public init(from decoder: Decoder) throws {
+        self = AgentKind(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .claudeCode
+    }
 }
 
 /// A model an agent can run, e.g. `opus` / "Opus".
@@ -578,10 +596,10 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
     /// Blocked because the agent's subscription limit was reached ("You've hit your 5-hour limit…"): paused until it resets.
     public var isUsageLimited: Bool { status == .blocked && blockedReason.map(Self.isUsageLimit) == true }
 
-    /// The agent's wording for a reached subscription limit.
+    /// The agent's wording for a reached subscription limit. Gemini CLI: "You have exhausted your daily quota on this model."
     // ponytail: matched on the agent's wording; an agent-written reason with these words also counts.
     public static func isUsageLimit(_ text: String) -> Bool {
-        text.range(of: "usage limit|hit your [^.\n]{0,20}limit|limit reached", options: [.regularExpression, .caseInsensitive]) != nil
+        text.range(of: "usage limit|hit your [^.\n]{0,20}limit|limit reached|exhausted your [^.\n]{0,10}quota", options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     /// The reset in the agent's own message, "… resets 2:30pm (Europe/Lisbon)": the first such time after `after`.

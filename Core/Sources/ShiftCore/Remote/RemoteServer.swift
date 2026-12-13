@@ -23,8 +23,8 @@ public final class RemoteServer {
     @ObservationIgnored private let listener: RemoteListener
     @ObservationIgnored private var connections: Set<RemoteConnection> = []
     @ObservationIgnored private var sent = RemoteSnapshot()
-    /// Phones that said hello with Wire 2 or later. The others, until they do, get `ServerMessage.forWire1`.
-    @ObservationIgnored private var current: Set<RemoteConnection> = []
+    /// The Wire version each phone said hello with. Until it does it's taken for 1: see `ServerMessage.forWire(_:)`.
+    @ObservationIgnored private var versions: [RemoteConnection: Int] = [:]
     @ObservationIgnored private var pumps: [RemoteConnection: [AgentLog: Task<Void, Never>]] = [:]
     @ObservationIgnored let keepAwake = KeepAwake()
     @ObservationIgnored private var tailnetShared = false
@@ -204,12 +204,12 @@ public final class RemoteServer {
     }
 
     private func post(_ message: ServerMessage, to connection: RemoteConnection) {
-        connection.post(current.contains(connection) ? message : message.forWire1)
+        if let message = message.forWire(versions[connection] ?? 1) { connection.post(message) }
     }
 
     private func closed(_ connection: RemoteConnection) {
         connections.remove(connection)
-        current.remove(connection)
+        versions.removeValue(forKey: connection)
         pumps.removeValue(forKey: connection)?.values.forEach { $0.cancel() }
     }
 
@@ -226,7 +226,10 @@ public final class RemoteServer {
         case .hello(let version, let device):
             seen(connection, name: device)
             // It was sent the snapshot as Wire 1 before it said this.
-            if version >= 2, current.insert(connection).inserted { connection.post(.snapshot(sent)) }
+            let old = versions.updateValue(version, forKey: connection)
+            if version >= 2, old != version { post(.snapshot(sent), to: connection) }
+            // It may have connected to pick a model: an update to an agent may have added some.
+            if old == nil { Task { await model?.reloadModels() } }
         case .command(let request):
             Task { @MainActor in
                 // Unlike a message, a command has someone waiting for its reply.
@@ -396,18 +399,60 @@ private struct CommandFailure: LocalizedError {
 }
 
 extension ServerMessage {
-    /// For a phone from before Wire 2, which fails on a status it doesn't know: archived tasks as merged.
-    var forWire1: ServerMessage {
-        func old(_ task: TaskItem) -> TaskItem {
+    /// For a peer from before `version` knew something, which fails on a whole message with a value it doesn't know.
+    /// Before Wire 2: archived tasks as merged. Before 4: no Gemini CLI, its tasks, chats, plans and schedules shown as
+    /// Claude Code's. nil: nothing to send.
+    func forWire(_ version: Int) -> ServerMessage? {
+        guard version < Wire.version else { return self }
+        let known = version >= 4
+        func agent(_ kind: AgentKind) -> AgentKind { known || kind != .gemini ? kind : .claudeCode }
+        func models<T>(_ map: [AgentKind: T]) -> [AgentKind: T] { known ? map : map.filter { $0.key != .gemini } }
+        func task(_ task: TaskItem) -> TaskItem {
             var task = task
-            if task.status == .archived { task.status = .merged }
+            if version < 2, task.status == .archived { task.status = .merged }
+            task.agent = agent(task.agent)
             return task
+        }
+        func project(_ project: Project) -> Project {
+            var project = project
+            project.defaultAgent = agent(project.defaultAgent)
+            project.models = models(project.models)
+            return project
+        }
+        func chat(_ chat: ProjectChat) -> ProjectChat {
+            var chat = chat
+            chat.agent = chat.agent.map(agent)
+            return chat
+        }
+        func plan(_ plan: Plan) -> Plan {
+            var plan = plan
+            plan.agent = plan.agent.map(agent)
+            return plan
+        }
+        func schedule(_ schedule: Schedule) -> Schedule {
+            var schedule = schedule
+            schedule.agent = agent(schedule.agent)
+            return schedule
         }
         switch self {
         case .snapshot(var snapshot):
-            snapshot.tasks = snapshot.tasks.map(old)
+            snapshot.projects = snapshot.projects.map(project)
+            snapshot.tasks = snapshot.tasks.map(task)
+            snapshot.chats = snapshot.chats.map(chat)
+            snapshot.usage = models(snapshot.usage)
+            snapshot.schedules = snapshot.schedules?.map(schedule)
+            snapshot.scheduleDraft = snapshot.scheduleDraft.map(schedule)
+            snapshot.plans = snapshot.plans?.map(plan)
+            snapshot.models = snapshot.models.map(models)
             return .snapshot(snapshot)
-        case .task(let task): return .task(old(task))
+        case .projects(let projects): return .projects(projects.map(project))
+        case .task(let item): return .task(task(item))
+        case .chat(let item): return .chat(chat(item))
+        case .usage(let kind, _) where agent(kind) != kind: return nil
+        case .schedules(let schedules): return .schedules(schedules.map(schedule))
+        case .scheduleDraft(let draft): return .scheduleDraft(draft.map(schedule))
+        case .plans(let plans): return .plans(plans.map(plan))
+        case .models(let map): return .models(models(map))
         default: return self
         }
     }

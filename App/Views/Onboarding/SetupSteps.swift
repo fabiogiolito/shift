@@ -122,7 +122,16 @@ enum SetupState: Hashable {
 
 extension AgentKind {
     var tagline: String {
-        self == .claudeCode ? "Anthropic's coding agent." : "OpenAI's coding agent."
+        switch self {
+        case .claudeCode: "Anthropic's coding agent."
+        case .codex: "OpenAI's coding agent."
+        case .gemini: "Google's coding agent."
+        }
+    }
+
+    /// What to do in Terminal when signing in isn't a single command's own prompts.
+    var signInHint: String? {
+        self == .gemini ? "In Terminal, choose Sign in with Google (or enter a Gemini API key), then type /quit." : nil
     }
 }
 

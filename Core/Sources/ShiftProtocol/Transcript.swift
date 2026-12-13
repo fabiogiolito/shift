@@ -9,6 +9,8 @@ package enum Transcript {
         let lines = log.replacingOccurrences(of: "}{\"", with: "}\n{\"").components(separatedBy: .newlines)
         var out: [String] = []
         var lastText: String?
+        // Gemini CLI's messages come in pieces, whole once a tool call or the turn's end comes.
+        var gemini = TurnState()
         for line in lines where !line.trimmingCharacters(in: .whitespaces).isEmpty {
             guard let event = jsonObject(line) else {
                 out.append(line)
@@ -16,9 +18,14 @@ package enum Transcript {
             }
             if event["type"] as? String == RunMarker.type { continue }
             var state = TurnState()
-            let activity = switch agent {
-            case .claudeCode: ClaudeStream.parse(line: line, state: &state)
-            case .codex: CodexStream.parseAppServer(line, &state, prompt: "", resume: nil, cwd: "")
+            let activity: String?
+            switch agent {
+            case .claudeCode: activity = ClaudeStream.parse(line: line, state: &state)
+            case .codex: activity = CodexStream.parseAppServer(line, &state, prompt: "", resume: nil, cwd: "")
+            case .gemini:
+                (gemini.finalMessage, gemini.error, gemini.approvals) = (nil, nil, [])
+                activity = GeminiStream.parse(line, &gemini, prompt: "", resume: nil, cwd: "")
+                state = gemini
             }
             if let text = state.finalMessage.map(withoutProtocol), !text.isEmpty, text != lastText {
                 out.append("\n\(text)\n")
@@ -27,7 +34,8 @@ package enum Transcript {
             if let activity { out.append("→ \(activity)") }
             out += state.approvals.map { "? Asks to \($0.summary)" }
             if let error = state.error ?? toolError(event) { out.append("✗ \(OutcomeProtocol.short(error, limit: 200))") }
-            if event["type"] as? String == "result" || event["method"] as? String == "turn/completed" {
+            if event["type"] as? String == "result" || event["method"] as? String == "turn/completed"
+                || agent == .gemini && (event["result"] as? [String: Any])?["stopReason"] != nil {
                 out.append("\n——— Turn finished\n")
             }
         }
@@ -229,6 +237,8 @@ public struct TranscriptParser: Sendable {
     /// run's own first message, which come before theirs.
     private var waiting: [[String: Any]] = []
     private var owedEchoes = 0
+    /// Gemini CLI: the prompt was sent. Before, a loaded session replays its history, which earlier turns showed.
+    private var geminiLive = false
 
     public init(agent: AgentKind) { self.agent = agent }
 
@@ -279,6 +289,7 @@ public struct TranscriptParser: Sendable {
             switch agent {
             case .claudeCode: claude(event, piece, range)
             case .codex: codex(event, piece, range)
+            case .gemini: gemini(event, range)
             }
         }
     }
@@ -505,6 +516,71 @@ public struct TranscriptParser: Sendable {
     }
 }
 
+extension TranscriptParser {
+    // MARK: Gemini CLI
+
+    private mutating func gemini(_ message: [String: Any], _ range: Range<UInt64>) {
+        let params = message["params"] as? [String: Any] ?? [:]
+        guard let method = message["method"] as? String else {
+            // A response to Shift: the session is ready (2), or the prompt is over.
+            if let error = message["error"] as? [String: Any] {
+                streaming = nil
+                addError(GeminiStream.readable(error["message"] as? String) ?? "Gemini CLI refused the request.")
+            }
+            if message["id"] as? Int == 2, message["error"] == nil {
+                geminiLive = true
+            } else if message["error"] != nil || (message["result"] as? [String: Any])?["stopReason"] != nil {
+                streaming = nil
+                geminiLive = false
+                finishTurn()
+                if !hasMarkers { endedTurn = true }
+            }
+            return
+        }
+        if message["id"] != nil {
+            if method == "session/request_permission" {
+                _ = append(.approval(GeminiStream.approvalSummary(params["toolCall"] as? [String: Any] ?? [:], cwd: "")))
+            }
+            return
+        }
+        guard method == "session/update", geminiLive else { return }
+        let update = params["update"] as? [String: Any] ?? [:]
+        switch update["sessionUpdate"] as? String {
+        case "agent_message_chunk":
+            if (update["_meta"] as? [String: Any])?["reset"] as? Bool == true, let place = streaming {
+                streaming = (place.turn, place.block, "")
+            }
+            if let text = (update["content"] as? [String: Any])?["text"] as? String, !text.hasPrefix("[MODE_UPDATE]") { addDelta(text) }
+        case "tool_call":
+            streaming = nil
+            if let step = Self.geminiStep(update), openSteps[step.id] == nil { addStep(step) }
+        case "tool_call_update":
+            let status = update["status"] as? String
+            if let id = update["toolCallId"] as? String, status == "completed" || status == "failed" {
+                finishStep(id, output: Transcript.geminiOutput(update), failed: status == "failed", range: range)
+            }
+        default:
+            break // thoughts, plans, usage
+        }
+    }
+
+    private static func geminiStep(_ call: [String: Any]) -> TranscriptStep? {
+        guard let id = call["toolCallId"] as? String else { return nil }
+        let full = call["title"] as? String ?? ""
+        let title = OutcomeProtocol.short(full.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: .newlines)[0], limit: 120)
+        let path = GeminiStream.path(call)
+        switch call["kind"] as? String {
+        case "execute": return .init(id: id, kind: .command, title: title.isEmpty ? "Ran a command" : title, detail: full)
+        case "read": return .init(id: id, kind: .read, title: "Read \(fileName(path) ?? "a file")", detail: path)
+        case "edit", "delete", "move": return .init(id: id, kind: .edit, title: "Edited \(fileName(path) ?? "a file")", detail: path)
+        case "search": return .init(id: id, kind: .search, title: title.isEmpty ? "Searched the code" : title, detail: nil)
+        case "fetch": return .init(id: id, kind: .web, title: title.isEmpty ? "Fetched a page" : title, detail: nil)
+        case "think": return .init(id: id, kind: .agent, title: title.isEmpty ? "Ran a subagent" : title, detail: nil)
+        default: return .init(id: id, kind: .other, title: "Used \(title.isEmpty ? "a tool" : title)", detail: nil)
+        }
+    }
+}
+
 extension Transcript {
     /// One line of the log as JSON lines: earlier builds logged lines without a newline; `}{"` splits them.
     // ponytail: rarely also inside a string; only lines that aren't valid JSON as they are get split.
@@ -525,6 +601,9 @@ extension Transcript {
             if let item = (event["params"] as? [String: Any])?["item"] as? [String: Any], item["id"] as? String == id {
                 return codexOutput(item)
             }
+            if let update = (event["params"] as? [String: Any])?["update"] as? [String: Any], update["toolCallId"] as? String == id {
+                return geminiOutput(update)
+            }
         }
         return nil
     }
@@ -544,6 +623,13 @@ extension Transcript {
         }
         if let error = item["error"] as? [String: Any] { return error["message"] as? String ?? "" }
         return ""
+    }
+
+    /// A Gemini CLI tool call's result: its text, or for an edit, the file's new contents.
+    fileprivate static func geminiOutput(_ update: [String: Any]) -> String {
+        (update["content"] as? [[String: Any]] ?? []).compactMap {
+            ($0["content"] as? [String: Any])?["text"] as? String ?? $0["newText"] as? String
+        }.joined(separator: "\n")
     }
 
     /// The line of a failed step's output that says why: not the "Exit code 1" Claude Code puts first.

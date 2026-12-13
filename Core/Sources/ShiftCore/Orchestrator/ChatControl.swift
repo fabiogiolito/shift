@@ -14,7 +14,7 @@ extension AppModel {
       tasks [--all]            the project's tasks, as JSON (--all: merged and archived ones too)
       task <id>                one task in full: prompts, changed files, conflicts
       log <id>                 the end of what its agent did
-      create [--agent claudeCode|codex] "<prompt>"
+      create [--agent claudeCode|codex|gemini] "<prompt>"
                                start a task, and hear how it goes
       follow <id>              hear how a task you didn't start goes
       send <id> "<text>"       follow-up instructions, or the answer to its question
@@ -76,7 +76,7 @@ extension AppModel {
       server                   start this task's dev server and print its address
     Only when the user's prompt asks you to create plans, tasks or schedules (at most \(maxCreatedByTask) in all, in this project):
       plan "<idea>"            a plan, drafted by its own agent from the idea alone: put everything it needs in it
-      create [--agent claudeCode|codex] "<prompt>"
+      create [--agent claudeCode|codex|gemini] "<prompt>"
                                start a task
       schedule create '<json>' a schedule that starts a task each time it comes due
     What you create can't create more.
