@@ -176,24 +176,26 @@ struct TaskListView: View {
         .toolbar {
             // Push and preview act on the project, so they share a capsule; a new task is its own thing.
             ToolbarItemGroup {
-                // As on the Mac: there whenever the project has a remote, the count of commits its merged tasks left to push.
+                // There whenever the project has a remote: one menu to pull from it and push to it, with the count of
+                // commits its merged tasks left to push.
                 if let push = model.state.pushStates?[projectID], let project {
-                    Button {
-                        isPulling = true
-                        Task { pullConflicts = await model.pull(projectID: projectID); isPulling = false }
+                    Menu {
+                        Button("Pull from \(push.remote)/\(project.baseBranch)", systemImage: "arrow.down") {
+                            isPulling = true
+                            Task { pullConflicts = await model.pull(projectID: projectID); isPulling = false }
+                        }
+                        .disabled(isPulling || push.isPushing)
+                        Button(push.unpushed == 0 ? "Push to \(push.remote): nothing to push" : push.title, systemImage: "arrow.up") {
+                            Task { await model.push(projectID: projectID) }
+                        }
+                        .disabled(push.unpushed == 0 || push.isPushing || isPulling)
                     } label: {
-                        if isPulling { ProgressView() } else { Image(systemName: "arrow.down") }
-                    }
-                    .disabled(isPulling || push.isPushing)
-                    .accessibilityLabel("Pull \(push.remote)/\(project.baseBranch)")
-                    Button { Task { await model.push(projectID: projectID) } } label: {
                         HStack(spacing: 4) {
-                            if push.isPushing { ProgressView() } else { Image(systemName: "arrow.up") }
+                            if isPulling || push.isPushing { ProgressView() } else { Image("github") }
                             if push.unpushed > 0 { Text(String(push.unpushed)).monospacedDigit() }
                         }
                     }
-                    .disabled(push.unpushed == 0 || push.isPushing)
-                    .accessibilityLabel(push.title)
+                    .accessibilityLabel(push.unpushed > 0 ? "\(push.remote), \(push.unpushed) to push" : push.remote)
                 }
                 if let project, !project.isApp {
                     Button(action: openSite) {
