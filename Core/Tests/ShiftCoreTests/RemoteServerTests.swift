@@ -372,6 +372,12 @@ final class RemoteServerTests: XCTestCase {
         XCTAssertEqual(model.task(id)?.title, "Build it")
         await waitUntil("the agent to finish") { self.model.task(id)?.status != .working }
 
+        // The phone's model picker: a model of its own, or the agent's default over the project's.
+        let picked = await server.perform(.createTask(projectID: project.id, prompt: "On Haiku", attachments: [], agent: .claudeCode, model: "haiku"))
+        guard case .taskID(let pickedID?)? = picked.0 else { return XCTFail("\(picked)") }
+        XCTAssertEqual(model.task(pickedID)?.model, "haiku")
+        await waitUntil("the agent to finish") { self.model.task(pickedID)?.status != .working }
+
         _ = await server.perform(.rename(taskID: id, title: "Renamed"))
         XCTAssertEqual(model.task(id)?.title, "Renamed")
 

@@ -9,6 +9,26 @@
 
   ],
   "isOffline" : false,
+  "models" : {
+    "claudeCode" : [
+      {
+        "id" : "fable",
+        "name" : "Fable"
+      },
+      {
+        "id" : "opus",
+        "name" : "Opus"
+      },
+      {
+        "id" : "sonnet",
+        "name" : "Sonnet"
+      },
+      {
+        "id" : "haiku",
+        "name" : "Haiku"
+      }
+    ]
+  },
   "planActivity" : [
 
   ],
@@ -23,7 +43,7 @@
 
       ],
       "defaultAgent" : "claudeCode",
-      "id" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "id" : "A9FC4CD2-AD70-4629-8659-745A3716AD13",
       "models" : {
 
       },
@@ -51,7 +71,7 @@
 
       ],
       "defaultAgent" : "codex",
-      "id" : "560B4AD4-2AA7-4AD1-BE4E-DAD00BF35795",
+      "id" : "0FC51D0D-7C83-4830-8E2C-0AB97387BD28",
       "models" : {
 
       },
@@ -79,7 +99,7 @@
 
       ],
       "defaultAgent" : "claudeCode",
-      "id" : "9FE5044B-7C15-4FF0-95FF-53B59F9A3285",
+      "id" : "BD9ED972-7293-424D-A174-D167C3674CDC",
       "models" : {
 
       },
@@ -107,7 +127,7 @@
 
       ],
       "defaultAgent" : "claudeCode",
-      "id" : "80DD8A5B-52EF-43C9-9904-17ABD0159130",
+      "id" : "898AD1F3-81BA-483C-A081-2D7739A723EC",
       "models" : {
 
       },
@@ -140,7 +160,7 @@
     }
   },
   "pushStates" : [
-    "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+    "A9FC4CD2-AD70-4629-8659-745A3716AD13",
     {
       "branches" : [
 
@@ -149,7 +169,7 @@
       "remote" : "origin",
       "unpushed" : 2
     },
-    "560B4AD4-2AA7-4AD1-BE4E-DAD00BF35795",
+    "0FC51D0D-7C83-4830-8E2C-0AB97387BD28",
     {
       "branches" : [
 
@@ -166,14 +186,14 @@
     {
       "agent" : "claudeCode",
       "baseBranch" : "main",
-      "checkedUntil" : -60.00000202655792,
-      "createdAt" : -2.0265579223632812e-06,
+      "checkedUntil" : -60.000001072883606,
+      "createdAt" : -1.0728836059570312e-06,
       "finish" : "review",
-      "id" : "5CDEA3A7-302F-453D-8A2E-12E8810D25CA",
+      "id" : "56E7A4ED-037F-4A7D-9BA7-6AB59DAFB4CC",
       "keepAwake" : false,
       "paused" : false,
       "permissions" : "auto",
-      "projectID" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "projectID" : "A9FC4CD2-AD70-4629-8659-745A3716AD13",
       "prompt" : "Update the dependencies, run the tests, and fix what breaks.",
       "runs" : [
 
@@ -189,7 +209,7 @@
             "monday"
           ]
         },
-        "start" : 172799.9999500513
+        "start" : 172799.9999819994
       },
       "title" : "Update dependencies",
       "wakeMac" : false
@@ -199,19 +219,19 @@
     {
       "agent" : "claudeCode",
       "branch" : "shift/101",
-      "createdAt" : -0.0012890100479125977,
+      "createdAt" : -0.0008100271224975586,
       "description" : "Tightens the space between board items and makes the gap one variable.",
       "id" : 101,
       "isResolvingConflict" : false,
       "port" : 3001,
-      "projectID" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "projectID" : "A9FC4CD2-AD70-4629-8659-745A3716AD13",
       "prompts" : [
         {
           "attachments" : [
 
           ],
-          "date" : -0.0012919902801513672,
-          "id" : "0ABAFF85-BE4A-4CEF-B342-6F518D07DA93",
+          "date" : -0.0008130073547363281,
+          "id" : "6F762912-99BE-4197-8C7D-83D0D5F1E229",
           "isPending" : false,
           "text" : "Board items feel too far apart. Tighten the gap and make it a single variable."
         },
@@ -219,8 +239,8 @@
           "attachments" : [
 
           ],
-          "date" : -0.001291036605834961,
-          "id" : "D805DEF7-54B1-4731-A058-D15998CD7FEE",
+          "date" : -0.0008120536804199219,
+          "id" : "B50902B8-9400-4B6F-A770-7E60BB2EEA41",
           "isPending" : false,
           "text" : "8px is right on desktop, but keep 12px on phones."
         },
@@ -228,8 +248,8 @@
           "attachments" : [
 
           ],
-          "date" : -0.001291036605834961,
-          "id" : "846FC737-89B1-45C3-90A1-B003A423A581",
+          "date" : -0.0008109807968139648,
+          "id" : "55C3CC1B-C449-4AE2-A16C-5272AD6AB862",
           "isPending" : false,
           "text" : "Add a short note to the docs explaining the variable."
         }
@@ -243,19 +263,19 @@
     {
       "agent" : "claudeCode",
       "branch" : "shift/102",
-      "createdAt" : -0.0012589693069458008,
+      "createdAt" : -0.0007990598678588867,
       "description" : "Product pages now follow the system's light or dark appearance.",
       "id" : 102,
       "isResolvingConflict" : false,
       "port" : 3002,
-      "projectID" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "projectID" : "A9FC4CD2-AD70-4629-8659-745A3716AD13",
       "prompts" : [
         {
           "attachments" : [
 
           ],
-          "date" : -0.001259922981262207,
-          "id" : "7E2D51EB-E1A3-4B70-98CA-C63E02A4226E",
+          "date" : -0.0007990598678588867,
+          "id" : "1BBA8501-6933-4070-8C30-4FF60DE885F8",
           "isPending" : false,
           "text" : "Product pages ignore dark mode. Make them follow the system appearance."
         }
@@ -269,19 +289,19 @@
     {
       "agent" : "claudeCode",
       "branch" : "shift/108",
-      "createdAt" : -0.0012569427490234375,
+      "createdAt" : -0.0007970333099365234,
       "description" : "Shows a gift card's remaining balance at checkout.",
       "id" : 108,
       "isResolvingConflict" : false,
       "port" : 3008,
-      "projectID" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "projectID" : "A9FC4CD2-AD70-4629-8659-745A3716AD13",
       "prompts" : [
         {
           "attachments" : [
 
           ],
-          "date" : -0.0012569427490234375,
-          "id" : "BA406408-C822-4642-9E2A-754C9412BCFB",
+          "date" : -0.0007970333099365234,
+          "id" : "81D92D98-60D7-4B71-9901-9F02F4844310",
           "isPending" : false,
           "text" : "Let customers check a gift card's balance before paying with it."
         }
@@ -296,19 +316,19 @@
       "activity" : "Writing tests for WishlistButton…",
       "agent" : "claudeCode",
       "branch" : "shift/103",
-      "createdAt" : -0.0012519359588623047,
+      "createdAt" : -0.0007929801940917969,
       "description" : "Lets shoppers save any product to their wishlist from the grid.",
       "id" : 103,
       "isResolvingConflict" : false,
       "port" : 3003,
-      "projectID" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "projectID" : "A9FC4CD2-AD70-4629-8659-745A3716AD13",
       "prompts" : [
         {
           "attachments" : [
 
           ],
-          "date" : -0.0012530088424682617,
-          "id" : "096A4567-22F7-4FE7-81D1-7EDAD1B183AC",
+          "date" : -0.0007940530776977539,
+          "id" : "371861C1-FE88-4770-AA69-6B8A97456994",
           "isPending" : false,
           "text" : "Add a heart button to product cards that saves the item to the wishlist."
         },
@@ -316,8 +336,8 @@
           "attachments" : [
 
           ],
-          "date" : -0.0012530088424682617,
-          "id" : "B5135C8C-0980-403B-BDF2-E90FA69E618A",
+          "date" : -0.0007929801940917969,
+          "id" : "D5B3592D-9C79-4FCB-88DF-3E9946F16DEC",
           "isPending" : false,
           "text" : "Fill the heart when the item is already saved, and let a second click remove it."
         }
@@ -325,13 +345,13 @@
       "sessionID" : "preview",
       "status" : "working",
       "title" : "Wishlist button",
-      "workingSince" : -360.00125193595886,
+      "workingSince" : -360.0007929801941,
       "worktreePath" : "/Users/sam/.shift/worktrees/storefront/103"
     },
     {
       "agent" : "claudeCode",
       "branch" : "shift/107",
-      "createdAt" : -0.0012500286102294922,
+      "createdAt" : -0.0007910728454589844,
       "description" : "Replaces the plain empty cart message with an illustration and suggestions.",
       "id" : 107,
       "isResolvingConflict" : false,
@@ -340,14 +360,14 @@
         "This week's bestsellers"
       ],
       "port" : 3007,
-      "projectID" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "projectID" : "A9FC4CD2-AD70-4629-8659-745A3716AD13",
       "prompts" : [
         {
           "attachments" : [
 
           ],
-          "date" : -0.0012500286102294922,
-          "id" : "C7D21230-8922-4DAF-B3B3-06520468A3D1",
+          "date" : -0.0007910728454589844,
+          "id" : "E4D76096-B497-4B4D-8BA1-D039482F26F5",
           "isPending" : false,
           "text" : "The empty cart page is just text. Make it friendlier."
         }
@@ -362,19 +382,19 @@
       "activity" : "Converting hero images to AVIF…",
       "agent" : "claudeCode",
       "branch" : "shift/104",
-      "createdAt" : -0.0012469291687011719,
+      "createdAt" : -0.0007870197296142578,
       "description" : "Serves smaller, responsive hero images with a blurred placeholder.",
       "id" : 104,
       "isResolvingConflict" : false,
       "port" : 3004,
-      "projectID" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "projectID" : "A9FC4CD2-AD70-4629-8659-745A3716AD13",
       "prompts" : [
         {
           "attachments" : [
 
           ],
-          "date" : -0.0012469291687011719,
-          "id" : "1ACD1181-4E78-4352-8B0D-CE3DC48AF319",
+          "date" : -0.0007880926132202148,
+          "id" : "28EA7C05-4B68-4307-8086-5C90F2391A0A",
           "isPending" : false,
           "text" : "The home page hero loads slowly. Serve responsive AVIF images with a blurred placeholder."
         }
@@ -382,26 +402,26 @@
       "sessionID" : "preview",
       "status" : "working",
       "title" : "Faster hero images",
-      "workingSince" : -180.0012469291687,
+      "workingSince" : -180.00078701972961,
       "worktreePath" : "/Users/sam/.shift/worktrees/storefront/104"
     },
     {
       "activity" : "Running the test suite…",
       "agent" : "claudeCode",
       "branch" : "shift/105",
-      "createdAt" : -0.0012450218200683594,
+      "createdAt" : -0.0007860660552978516,
       "description" : "Lets returning customers pick a saved address at checkout.",
       "id" : 105,
       "isResolvingConflict" : false,
       "port" : 3005,
-      "projectID" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "projectID" : "A9FC4CD2-AD70-4629-8659-745A3716AD13",
       "prompts" : [
         {
           "attachments" : [
 
           ],
-          "date" : -0.0012450218200683594,
-          "id" : "686D1289-92DC-48BC-8362-7DBCEBDC4DB0",
+          "date" : -0.0007860660552978516,
+          "id" : "1859A88D-B95B-4575-9555-524D82779E84",
           "isPending" : false,
           "text" : "Returning customers should be able to pick a saved address at checkout."
         }
@@ -409,26 +429,26 @@
       "sessionID" : "preview",
       "status" : "working",
       "title" : "Saved addresses at checkout",
-      "workingSince" : -660.0012450218201,
+      "workingSince" : -660.0007860660553,
       "worktreePath" : "/Users/sam/.shift/worktrees/storefront/105"
     },
     {
       "activity" : "Adding keyboard navigation to results…",
       "agent" : "claudeCode",
       "branch" : "shift/106",
-      "createdAt" : -0.001242995262145996,
+      "createdAt" : -0.0007840394973754883,
       "description" : "Opens a quick product search from anywhere with ⌘K.",
       "id" : 106,
       "isResolvingConflict" : false,
       "port" : 3006,
-      "projectID" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "projectID" : "A9FC4CD2-AD70-4629-8659-745A3716AD13",
       "prompts" : [
         {
           "attachments" : [
 
           ],
-          "date" : -0.001242995262145996,
-          "id" : "57927B61-6FCF-4292-A574-F3AEB02C955E",
+          "date" : -0.0007840394973754883,
+          "id" : "31F7EF88-6120-4D8A-8EB8-97748351B5D4",
           "isPending" : false,
           "text" : "Add a ⌘K command palette that searches products and categories."
         }
@@ -436,26 +456,26 @@
       "sessionID" : "preview",
       "status" : "working",
       "title" : "⌘K product search",
-      "workingSince" : -120.00124299526215,
+      "workingSince" : -120.00078403949738,
       "worktreePath" : "/Users/sam/.shift/worktrees/storefront/106"
     },
     {
       "activity" : "Reading ProductOptions.tsx…",
       "agent" : "claudeCode",
       "branch" : "shift/109",
-      "createdAt" : -0.0012409687042236328,
+      "createdAt" : -0.000782012939453125,
       "description" : "Adds a size chart shoppers can open from the size picker.",
       "id" : 109,
       "isResolvingConflict" : false,
       "port" : 3009,
-      "projectID" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "projectID" : "A9FC4CD2-AD70-4629-8659-745A3716AD13",
       "prompts" : [
         {
           "attachments" : [
 
           ],
-          "date" : -0.0012409687042236328,
-          "id" : "79762E17-6886-4CDA-84E6-21621D819252",
+          "date" : -0.000782012939453125,
+          "id" : "30F4E323-28E2-46E2-9F76-79F7C22CC508",
           "isPending" : false,
           "text" : "Add a size guide link next to the size picker that opens a chart for that product type."
         }
@@ -463,25 +483,25 @@
       "sessionID" : "preview",
       "status" : "working",
       "title" : "Size guide on product pages",
-      "workingSince" : -60.001240968704224,
+      "workingSince" : -60.00078201293945,
       "worktreePath" : "/Users/sam/.shift/worktrees/storefront/109"
     },
     {
       "agent" : "claudeCode",
       "branch" : "shift/98",
-      "createdAt" : -0.0012389421463012695,
+      "createdAt" : -0.0007799863815307617,
       "description" : "Keeps the header pinned while scrolling.",
       "id" : 98,
       "isResolvingConflict" : false,
-      "mergedAt" : -7200.001238942146,
-      "projectID" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "mergedAt" : -7200.0007799863815,
+      "projectID" : "A9FC4CD2-AD70-4629-8659-745A3716AD13",
       "prompts" : [
         {
           "attachments" : [
 
           ],
-          "date" : -0.0012389421463012695,
-          "id" : "28D2BD6A-7D0A-4877-A985-E03F22F5922A",
+          "date" : -0.0007799863815307617,
+          "id" : "6EBDCDD4-F9EF-4F74-A0EA-1C5037DF55B4",
           "isPending" : false,
           "text" : "Keep the header visible when scrolling down long pages."
         }
@@ -494,19 +514,19 @@
     {
       "agent" : "claudeCode",
       "branch" : "shift/97",
-      "createdAt" : -0.001237034797668457,
+      "createdAt" : -0.0007780790328979492,
       "description" : "Totals are computed in cents, so they're never a cent off.",
       "id" : 97,
       "isResolvingConflict" : false,
-      "mergedAt" : -18000.001237034798,
-      "projectID" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "mergedAt" : -18000.000778079033,
+      "projectID" : "A9FC4CD2-AD70-4629-8659-745A3716AD13",
       "prompts" : [
         {
           "attachments" : [
 
           ],
-          "date" : -0.001237034797668457,
-          "id" : "2B07893A-E591-4703-AEF4-4CA7C670670D",
+          "date" : -0.0007780790328979492,
+          "id" : "790319E6-D712-46CF-A652-C1F35BE66D44",
           "isPending" : false,
           "text" : "Cart totals are sometimes a cent off. Fix the rounding."
         }
@@ -519,19 +539,19 @@
     {
       "agent" : "claudeCode",
       "branch" : "shift/96",
-      "createdAt" : -0.0012350082397460938,
+      "createdAt" : -0.0007760524749755859,
       "description" : "Shows how far the cart is from free shipping.",
       "id" : 96,
       "isResolvingConflict" : false,
-      "mergedAt" : -72000.00123500824,
-      "projectID" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "mergedAt" : -72000.00077605247,
+      "projectID" : "A9FC4CD2-AD70-4629-8659-745A3716AD13",
       "prompts" : [
         {
           "attachments" : [
 
           ],
-          "date" : -0.0012350082397460938,
-          "id" : "2BC31A97-DD9C-4F8B-A9D1-DA330A20E7FB",
+          "date" : -0.0007770061492919922,
+          "id" : "D084DE05-9A18-43CA-90C0-BA1B62422124",
           "isPending" : false,
           "text" : "Show how much more to spend for free shipping in the cart."
         }
@@ -544,19 +564,19 @@
     {
       "agent" : "claudeCode",
       "branch" : "shift/95",
-      "createdAt" : -0.0012329816818237305,
+      "createdAt" : -0.0007740259170532227,
       "description" : "Zooms product photos on hover and pinch.",
       "id" : 95,
       "isResolvingConflict" : false,
-      "mergedAt" : -93600.00123298168,
-      "projectID" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "mergedAt" : -93600.00077497959,
+      "projectID" : "A9FC4CD2-AD70-4629-8659-745A3716AD13",
       "prompts" : [
         {
           "attachments" : [
 
           ],
-          "date" : -0.0012339353561401367,
-          "id" : "47A77176-29F2-4CF4-90CD-6F2118872AE5",
+          "date" : -0.0007749795913696289,
+          "id" : "9B10A565-D928-44E9-8F41-E91B161FA497",
           "isPending" : false,
           "text" : "Let shoppers zoom into product photos on hover and pinch."
         }
@@ -569,19 +589,19 @@
     {
       "agent" : "claudeCode",
       "branch" : "shift/94",
-      "createdAt" : -0.0012320280075073242,
+      "createdAt" : -0.0007730722427368164,
       "description" : "Emails shoppers when a sold out item returns.",
       "id" : 94,
       "isResolvingConflict" : false,
-      "mergedAt" : -172800.001232028,
-      "projectID" : "AC4DF875-EBF7-478A-9785-15E9E669AFF4",
+      "mergedAt" : -172800.00077307224,
+      "projectID" : "A9FC4CD2-AD70-4629-8659-745A3716AD13",
       "prompts" : [
         {
           "attachments" : [
 
           ],
-          "date" : -0.0012320280075073242,
-          "id" : "1DCB4CC1-3076-4BDC-8BA1-2B3CA1724EB5",
+          "date" : -0.0007730722427368164,
+          "id" : "FABE9EF4-45C2-4632-A383-C8146BDED72A",
           "isPending" : false,
           "text" : "Let shoppers ask for an email when a sold out item is back."
         }
@@ -595,19 +615,19 @@
       "activity" : "Updating the delivery worker…",
       "agent" : "codex",
       "branch" : "shift/201",
-      "createdAt" : -0.001230001449584961,
+      "createdAt" : -0.0007710456848144531,
       "description" : "Retries failed webhooks with backoff instead of dropping them.",
       "id" : 201,
       "isResolvingConflict" : false,
       "port" : 3001,
-      "projectID" : "560B4AD4-2AA7-4AD1-BE4E-DAD00BF35795",
+      "projectID" : "0FC51D0D-7C83-4830-8E2C-0AB97387BD28",
       "prompts" : [
         {
           "attachments" : [
 
           ],
-          "date" : -0.001230001449584961,
-          "id" : "88CDF444-AACD-4BA9-B178-5531D1FF95A5",
+          "date" : -0.0007710456848144531,
+          "id" : "D7C46168-BC9D-4677-9573-6CAED074A498",
           "isPending" : false,
           "text" : "Retry failed outgoing webhooks with exponential backoff."
         }
@@ -615,25 +635,25 @@
       "sessionID" : "preview",
       "status" : "working",
       "title" : "Retry failed webhooks",
-      "workingSince" : -480.0012300014496,
+      "workingSince" : -480.0007710456848,
       "worktreePath" : "/Users/sam/.shift/worktrees/storefront/201"
     },
     {
       "agent" : "codex",
       "branch" : "shift/202",
-      "createdAt" : -0.0012279748916625977,
+      "createdAt" : -0.0007690191268920898,
       "description" : "Limits each API key to 100 requests a minute.",
       "id" : 202,
       "isResolvingConflict" : false,
       "port" : 3002,
-      "projectID" : "560B4AD4-2AA7-4AD1-BE4E-DAD00BF35795",
+      "projectID" : "0FC51D0D-7C83-4830-8E2C-0AB97387BD28",
       "prompts" : [
         {
           "attachments" : [
 
           ],
-          "date" : -0.0012279748916625977,
-          "id" : "A4E0CF99-E854-45A9-9CD3-CCCD9F3ADE8F",
+          "date" : -0.0007690191268920898,
+          "id" : "9FF747F4-6AE1-4AB1-B676-CCA386719A4E",
           "isPending" : false,
           "text" : "Rate limit requests per API key, 100 per minute."
         }
@@ -648,19 +668,19 @@
       "activity" : "Adding the idempotency table migration…",
       "agent" : "codex",
       "branch" : "shift/203",
-      "createdAt" : -0.0012259483337402344,
+      "createdAt" : -0.0007669925689697266,
       "description" : "Makes payment requests safe to retry.",
       "id" : 203,
       "isResolvingConflict" : false,
       "port" : 3003,
-      "projectID" : "560B4AD4-2AA7-4AD1-BE4E-DAD00BF35795",
+      "projectID" : "0FC51D0D-7C83-4830-8E2C-0AB97387BD28",
       "prompts" : [
         {
           "attachments" : [
 
           ],
-          "date" : -0.0012259483337402344,
-          "id" : "E386BC92-CF5A-49FC-A213-1A9E1A1139AC",
+          "date" : -0.0007680654525756836,
+          "id" : "46ED1F27-049C-4C2E-87E3-0A2E349D1601",
           "isPending" : false,
           "text" : "Accept an Idempotency-Key header on POST /payments so retries never charge twice."
         }
@@ -668,26 +688,26 @@
       "sessionID" : "preview",
       "status" : "working",
       "title" : "Idempotency keys for payments",
-      "workingSince" : -240.00122594833374,
+      "workingSince" : -240.00076699256897,
       "worktreePath" : "/Users/sam/.shift/worktrees/storefront/203"
     },
     {
       "activity" : "Building the bulk edit sheet…",
       "agent" : "claudeCode",
       "branch" : "shift/301",
-      "createdAt" : -0.001223921775817871,
+      "createdAt" : -0.0007660388946533203,
       "description" : "Changes the price of many products in one step.",
       "id" : 301,
       "isResolvingConflict" : false,
       "port" : 3001,
-      "projectID" : "9FE5044B-7C15-4FF0-95FF-53B59F9A3285",
+      "projectID" : "BD9ED972-7293-424D-A174-D167C3674CDC",
       "prompts" : [
         {
           "attachments" : [
 
           ],
-          "date" : -0.001223921775817871,
-          "id" : "0500EC4D-15D7-4BD1-9F14-8157D89CD1E9",
+          "date" : -0.0007660388946533203,
+          "id" : "A92BB6DE-A27B-42D1-B43B-F09D8F27FEF1",
           "isPending" : false,
           "text" : "Let staff select several products and change their prices at once."
         }
@@ -695,25 +715,25 @@
       "sessionID" : "preview",
       "status" : "working",
       "title" : "Bulk edit product prices",
-      "workingSince" : -420.0012239217758,
+      "workingSince" : -420.00076603889465,
       "worktreePath" : "/Users/sam/.shift/worktrees/storefront/301"
     },
     {
       "agent" : "claudeCode",
       "branch" : "shift/302",
-      "createdAt" : -0.0012220144271850586,
+      "createdAt" : -0.000764012336730957,
       "description" : "Downloads the orders in view as a CSV file.",
       "id" : 302,
       "isResolvingConflict" : false,
       "port" : 3002,
-      "projectID" : "9FE5044B-7C15-4FF0-95FF-53B59F9A3285",
+      "projectID" : "BD9ED972-7293-424D-A174-D167C3674CDC",
       "prompts" : [
         {
           "attachments" : [
 
           ],
-          "date" : -0.0012229681015014648,
-          "id" : "1D17EDB6-BA0D-4778-BC1F-795F91853701",
+          "date" : -0.000764012336730957,
+          "id" : "21664D77-226C-4541-AD56-06EF983B9486",
           "isPending" : false,
           "text" : "Add an Export button to the orders table that downloads the filtered orders as CSV."
         }
@@ -728,19 +748,19 @@
       "activity" : "Updating the refund dialog…",
       "agent" : "claudeCode",
       "branch" : "shift/303",
-      "createdAt" : -0.0012209415435791016,
+      "createdAt" : -0.0007619857788085938,
       "description" : "Records why each refund was made.",
       "id" : 303,
       "isResolvingConflict" : false,
       "port" : 3003,
-      "projectID" : "9FE5044B-7C15-4FF0-95FF-53B59F9A3285",
+      "projectID" : "BD9ED972-7293-424D-A174-D167C3674CDC",
       "prompts" : [
         {
           "attachments" : [
 
           ],
-          "date" : -0.0012209415435791016,
-          "id" : "79F5A579-E403-4CDE-9953-2BABD820A25B",
+          "date" : -0.0007630586624145508,
+          "id" : "E7CBFCF8-3D46-4DE5-AE6A-D2E31A0C7198",
           "isPending" : false,
           "text" : "Require a reason when staff refund an order, and show it in the order timeline."
         }
@@ -748,26 +768,26 @@
       "sessionID" : "preview",
       "status" : "working",
       "title" : "Refund reason field",
-      "workingSince" : -120.00122094154358,
+      "workingSince" : -120.00076198577881,
       "worktreePath" : "/Users/sam/.shift/worktrees/storefront/303"
     },
     {
       "activity" : "Building the search index…",
       "agent" : "claudeCode",
       "branch" : "shift/401",
-      "createdAt" : -0.001219034194946289,
+      "createdAt" : -0.0007610321044921875,
       "description" : "Adds full-text search across every guide.",
       "id" : 401,
       "isResolvingConflict" : false,
       "port" : 3001,
-      "projectID" : "80DD8A5B-52EF-43C9-9904-17ABD0159130",
+      "projectID" : "898AD1F3-81BA-483C-A081-2D7739A723EC",
       "prompts" : [
         {
           "attachments" : [
 
           ],
-          "date" : -0.001219034194946289,
-          "id" : "F5F019C7-1C08-4ECF-B49F-07CFBD41767D",
+          "date" : -0.0007610321044921875,
+          "id" : "896AA663-2FC4-474F-BCAC-2DAD266AC3A4",
           "isPending" : false,
           "text" : "Add full-text search across every guide."
         }
@@ -775,26 +795,26 @@
       "sessionID" : "preview",
       "status" : "working",
       "title" : "Search across all guides",
-      "workingSince" : -300.00121903419495,
+      "workingSince" : -300.0007610321045,
       "worktreePath" : "/Users/sam/.shift/worktrees/storefront/401"
     },
     {
       "activity" : "Styling the button…",
       "agent" : "claudeCode",
       "branch" : "shift/402",
-      "createdAt" : -0.0012170076370239258,
+      "createdAt" : -0.0007590055465698242,
       "description" : "Copies a code block with one click.",
       "id" : 402,
       "isResolvingConflict" : false,
       "port" : 3002,
-      "projectID" : "80DD8A5B-52EF-43C9-9904-17ABD0159130",
+      "projectID" : "898AD1F3-81BA-483C-A081-2D7739A723EC",
       "prompts" : [
         {
           "attachments" : [
 
           ],
-          "date" : -0.0012170076370239258,
-          "id" : "F5230A97-BB64-496F-9640-B2B7BB095B4C",
+          "date" : -0.0007590055465698242,
+          "id" : "255A8347-532A-4550-8C39-950C3553C850",
           "isPending" : false,
           "text" : "Add a copy button to every code block."
         }
@@ -802,7 +822,7 @@
       "sessionID" : "preview",
       "status" : "working",
       "title" : "Copy button on code blocks",
-      "workingSince" : -180.00121700763702,
+      "workingSince" : -180.00075900554657,
       "worktreePath" : "/Users/sam/.shift/worktrees/storefront/402"
     }
   ],
@@ -811,7 +831,7 @@
       "windows" : [
         {
           "name" : "5-hour",
-          "resetsAt" : -1117.7858519554138,
+          "resetsAt" : -78129.87931799889,
           "usedPercent" : 0
         }
       ]
