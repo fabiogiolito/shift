@@ -58,6 +58,7 @@ struct SetupSettingsView: View {
             }
         } label: {
             Label(agent.displayName, image: agent.icon)
+            if flow.installed[agent] == .done, flow.signedIn[agent] != .done, let hint = agent.signInHint { Text(hint) }
         }
     }
 

@@ -120,7 +120,12 @@ private struct SetupStepView: View {
                 ForEach(flow.agents) { kind in
                     if kind != flow.agents.first { Divider() }
                     HStack {
-                        Label(kind.displayName, image: kind.icon)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label(kind.displayName, image: kind.icon)
+                            if let hint = kind.signInHint {
+                                Text(hint).font(.caption).foregroundStyle(.secondary).padding(.leading, 26)
+                            }
+                        }
                         Spacer()
                         SetupStateLabel(step: step, state: flow.signedIn[kind] ?? .notDone) {
                             Button("Sign In") { flow.signIn(kind) }

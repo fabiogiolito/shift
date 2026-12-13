@@ -343,11 +343,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
-    /// The base branch may have moved while the user was away.
+    /// The base branch may have moved while the user was away, and an agent may have been updated with new models.
     func applicationDidBecomeActive(_ notification: Notification) {
         guard Date().timeIntervalSince(lastMergeCheck) >= 10 else { return }
         lastMergeCheck = Date()
         Task { await model.refreshMergeability() }
+        Task { await model.reloadModels() }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

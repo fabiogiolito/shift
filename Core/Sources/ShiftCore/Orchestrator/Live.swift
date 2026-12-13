@@ -7,7 +7,7 @@ extension AppModel {
         notifier.onOpenTask = onOpenTask
         return AppModel(services: Services(
             git: GitService(),
-            agents: [.claudeCode: ClaudeCodeAdapter(), .codex: CodexAdapter()],
+            agents: [.claudeCode: ClaudeCodeAdapter(), .codex: CodexAdapter(), .gemini: GeminiAdapter()],
             servers: ServerManager(),
             ports: PortAllocator(),
             notifier: notifier,

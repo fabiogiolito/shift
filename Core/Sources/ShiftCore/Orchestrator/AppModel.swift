@@ -371,8 +371,8 @@ public final class AppModel {
 
         for kind in AgentKind.allCases {
             installedAgents[kind] = await services.agents[kind]?.detect()
-            models[kind] = await services.agents[kind]?.models()
         }
+        await reloadModels()
         controlPort = await services.control?.start { [weak self] token, arguments in
             await self?.handleControl(token: token, arguments: arguments) ?? ControlReply(ok: false, text: "Shift is quitting.")
         }
@@ -1952,9 +1952,31 @@ public final class AppModel {
         guard let services else { return }
         for kind in AgentKind.allCases {
             installedAgents[kind] = await services.agents[kind]?.detect()
-            if models[kind] == nil { models[kind] = await services.agents[kind]?.models() }
         }
+        await reloadModels()
     }
+
+    /// Lists each installed agent's models again: an update to it may have added some. When the app becomes active,
+    /// the model picker opens or a phone connects; the phone gets them with the next sync. Concurrent calls share one.
+    public func reloadModels() async {
+        if let reloading = modelReload { return await reloading.value }
+        let task = Task {
+            guard let services else { return }
+            await withTaskGroup(of: (AgentKind, [AgentModel]?).self) { group in
+                for kind in AgentKind.allCases where installedAgents[kind] != nil {
+                    let adapter = services.agents[kind]
+                    group.addTask { (kind, await adapter?.models()) }
+                }
+                // Only a change: assigning the same list would still sync it to every phone.
+                for await (kind, list) in group where models[kind] != list { models[kind] = list }
+            }
+        }
+        modelReload = task
+        await task.value
+        modelReload = nil
+    }
+
+    @ObservationIgnored private var modelReload: Task<Void, Never>?
 
     public func chat(projectID: Project.ID) -> ProjectChat? {
         (peer(forProject: projectID)?.state.chats ?? chats).first { $0.projectID == projectID }
