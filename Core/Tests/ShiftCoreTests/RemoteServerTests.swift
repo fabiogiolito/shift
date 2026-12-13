@@ -53,6 +53,8 @@ final class WireTests: XCTestCase {
             .reply(id: 1, result: .diff(diff), error: nil), .reply(id: 2, result: nil, error: "no"), .reply(id: 3, result: .changes(DiffSummary()), error: nil),
             .reply(id: 4, result: .url(nil), error: nil), .reply(id: 5, result: .taskID(4), error: nil),
             .log(.task(1), offset: 9, data: Data([0, 255])), .log(.chat(id), offset: 0, data: Data()),
+            .reply(id: 7, result: .images(before: nil, after: Data([1, 2])), error: nil),
+            .models([.claudeCode: [AgentModel(id: "opus", name: "Opus")], .codex: []]),
         ]
         server.forEach { roundTrip($0) }
         let commands: [RemoteCommand] = [
@@ -67,6 +69,12 @@ final class WireTests: XCTestCase {
             .createPlan(projectID: id, idea: "i", attachments: []), .planText(planID: id), .savePlanText(planID: id, text: "# t"),
             .revisePlan(planID: id, text: "t", attachments: ["/a"]), .stopPlan(planID: id), .deletePlan(planID: id), .approvePlan(planID: id),
             .addPlanTags(planID: id, tags: "a, b"), .removePlanTag(planID: id, tag: "a"),
+            .createTask(projectID: id, prompt: "p", attachments: [], agent: .codex, model: "", permissions: .manual),
+            .setAgent(taskID: 1, agent: .codex), .setModel(taskID: 1, model: nil), .setModel(taskID: 1, model: "opus"),
+            .setPermissions(taskID: 1, permissions: .auto), .setRestartsAfterLimit(taskID: 1, restarts: false), .loadMergeDiff(taskID: 1),
+            .imageVersions(taskID: 1, path: "a.png"), .createBranch(projectID: id, name: "b", from: "main"), .repositoryURL(projectID: id),
+            .renameTag(projectID: id, tag: "a", to: "b"), .setTagColor(projectID: id, tag: "a", color: .mint), .deleteTag(projectID: id, tag: "a"),
+            .saveSchedule(snapshot.schedules![0]), .deleteSchedule(scheduleID: id),
         ]
         commands.forEach { roundTrip(ClientMessage.command(CommandRequest(id: 1, command: $0))) }
         roundTrip(ClientMessage.hello(version: 1, device: "iPhone"))
@@ -419,6 +427,83 @@ final class RemoteServerTests: XCTestCase {
         guard case .taskID(let taskID?)? = await server.perform(.approvePlan(planID: id)).0 else { return XCTFail("no task") }
         XCTAssertEqual(model.task(taskID)?.title, "Dark mode")
         XCTAssertNil(model.plan(id))
+    }
+
+    func testTaskSettingsFromThePhone() async throws {
+        guard case .taskID(let id?)? = await server.perform(.createTask(projectID: project.id, prompt: "Go", attachments: [], agent: nil,
+                                                                         model: "opus", permissions: .manual)).0 else { return XCTFail("no task") }
+        XCTAssertEqual(model.task(id)?.model, "opus")
+        XCTAssertEqual(model.task(id)?.permissions, .manual)
+        guard case .taskID(let other?)? = await server.perform(.createTask(projectID: project.id, prompt: "Go", attachments: [], agent: nil,
+                                                                            model: "")).0 else { return XCTFail("no task") }
+        XCTAssertNil(model.task(other)?.model, "The agent's own default")
+        XCTAssertEqual(model.task(other)?.permissions, project.permissions)
+        await waitUntil("the agents to finish") { self.model.tasks.allSatisfy { $0.status != .working } }
+
+        _ = await server.perform(.setModel(taskID: id, model: nil))
+        _ = await server.perform(.setPermissions(taskID: id, permissions: .auto))
+        _ = await server.perform(.setRestartsAfterLimit(taskID: id, restarts: false))
+        XCTAssertNil(model.task(id)?.model)
+        XCTAssertEqual(model.task(id)?.permissions, .auto)
+        XCTAssertEqual(model.task(id)?.staysPausedAfterLimit, true)
+        XCTAssertEqual(Set(RemoteServer.snapshot(of: model).models?.keys.map { $0 } ?? []), Set(model.installedAgents.keys))
+    }
+
+    func testOnlyTheTasksChangedImagesAreSent() async throws {
+        let (id, gate) = try await createPausedTask()
+        gate.open()
+        await waitUntil("the agent to finish") { self.model.task(id)?.status == .completed }
+        let worktree = try XCTUnwrap(model.task(id)?.worktreeURL)
+        try Data([1, 2, 3]).write(to: worktree.appendingPathComponent("logo.png"))
+        git.pendingChanges = DiffSummary(files: [FileChange(path: "logo.png", kind: .modified, isBinary: true)])
+        let images = await server.perform(.imageVersions(taskID: id, path: "logo.png"))
+        XCTAssertEqual(images.0, .images(before: Data(), after: Data([1, 2, 3])))
+        let outside = await server.perform(.imageVersions(taskID: id, path: "../../secret.png"))
+        XCTAssertNil(outside.0)
+        XCTAssertNotNil(outside.1)
+    }
+
+    func testTagsAndBranchesFromThePhone() async throws {
+        let (id, gate) = try await createPausedTask()
+        defer { gate.open() }
+        _ = await server.perform(.addTags(taskID: id, tags: "ui, bug"))
+        _ = await server.perform(.renameTag(projectID: project.id, tag: "ui", to: "design"))
+        _ = await server.perform(.setTagColor(projectID: project.id, tag: "design", color: .mint))
+        XCTAssertEqual(model.task(id)?.tags, ["design", "bug"])
+        XCTAssertEqual(model.project(project.id)?.color(ofTag: "design"), .mint)
+        _ = await server.perform(.deleteTag(projectID: project.id, tag: "bug"))
+        XCTAssertEqual(model.task(id)?.tags, ["design"])
+        XCTAssertEqual(model.project(project.id)?.tagNames, ["design"])
+
+        let made = await server.perform(.createBranch(projectID: project.id, name: "release", from: "main"))
+        XCTAssertEqual(made.0, .done)
+        XCTAssertTrue(git.calls.contains("branch release from main"))
+    }
+
+    func testSchedulesAreCreatedEditedAndDeletedFromThePhone() async throws {
+        var schedule = Schedule.blank(in: project)
+        schedule.prompt = "Update the dependencies"
+        // The phone's copy: its own task IDs in it, which the Mac ignores.
+        schedule.createdBy = -5
+        schedule.runs = [ScheduleRun(due: nil, taskID: -5, outcome: .review)]
+        _ = await server.perform(.saveSchedule(schedule))
+        let saved = try XCTUnwrap(model.schedule(schedule.id))
+        XCTAssertEqual(saved.title, "Update the dependencies")
+        XCTAssertNil(saved.createdBy)
+        XCTAssertTrue(saved.runs.isEmpty)
+
+        schedule.title = "Deps"
+        schedule.timing.repeat = .init(.weekly)
+        _ = await server.perform(.saveSchedule(schedule))
+        XCTAssertEqual(model.schedule(schedule.id)?.title, "Deps")
+        XCTAssertEqual(model.schedule(schedule.id)?.timing.repeat?.frequency, .weekly)
+        XCTAssertEqual(model.schedules.count, 1)
+
+        schedule.prompt = " "
+        let empty = await server.perform(.saveSchedule(schedule))
+        XCTAssertNotNil(empty.1)
+        _ = await server.perform(.deleteSchedule(scheduleID: schedule.id))
+        XCTAssertTrue(model.schedules.isEmpty)
     }
 
     func testScheduleDraftIsSavedOrDiscardedFromThePhone() async throws {

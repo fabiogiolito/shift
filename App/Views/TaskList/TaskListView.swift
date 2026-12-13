@@ -115,8 +115,7 @@ struct TaskListView: View {
                 ToolbarItem { baseBuildButton(buildable) }
             }
             if let pushState {
-                ToolbarItem { pullButton(pushState) }
-                ToolbarItem { pushButton(pushState) }
+                ToolbarItem { remoteMenu(pushState) }
             }
         }
         .confirmationDialog("Pulling \(project.baseBranch) conflicts",
@@ -259,43 +258,36 @@ struct TaskListView: View {
         }
     }
 
-    private func pullButton(_ state: AppModel.PushState) -> some View {
-        let title = "Pull \(state.remote)/\(project.baseBranch)"
-        return Button {
-            isPulling = true
-            Task {
-                pullConflicts = await model.pull(projectID: project.id)
-                isPulling = false
+    /// One menu for the project's remote: pull its base from it, push to it. Shows the commits left to push.
+    private func remoteMenu(_ state: AppModel.PushState) -> some View {
+        let busy = isPulling || state.isPushing
+        return Menu {
+            Button("Pull from \(state.remote)/\(project.baseBranch)", systemImage: "arrow.down") {
+                isPulling = true
+                Task {
+                    pullConflicts = await model.pull(projectID: project.id)
+                    isPulling = false
+                }
             }
-        } label: {
-            if isPulling {
-                ProgressView().controlSize(.mini)
-            } else {
-                Image(systemName: "arrow.down").imageScale(.small).fontWeight(.medium)
+            .disabled(busy)
+            Button(state.unpushed == 0 ? "Push to \(state.remote): nothing to push" : state.title, systemImage: "arrow.up") {
+                Task { await model.push(projectID: project.id) }
             }
-        }
-        .disabled(isPulling || state.isPushing)
-        .help(title)
-        .accessibilityLabel(title)
-    }
-
-    private func pushButton(_ state: AppModel.PushState) -> some View {
-        let title = state.title
-        return Button {
-            Task { await model.push(projectID: project.id) }
+            .disabled(state.unpushed == 0 || busy)
         } label: {
             HStack(spacing: 4) {
-                if state.isPushing {
+                if busy {
                     ProgressView().controlSize(.mini)
                 } else {
-                    Image(systemName: "arrow.up").imageScale(.small).fontWeight(.medium)
+                    // A filled circle, drawn at 16pt: sized to sit level with the toolbar's symbols.
+                    Image("github").resizable().scaledToFit().frame(width: 18, height: 18)
                 }
                 if state.unpushed > 0 { Text("\(state.unpushed)").monospacedDigit() }
             }
         }
-        .disabled(state.unpushed == 0 || state.isPushing)
-        .help(title)
-        .accessibilityLabel(title)
+        .menuIndicator(.hidden)
+        .help(state.unpushed > 0 ? "\(state.title), or pull from \(state.remote)" : "Pull from or push to \(state.remote)")
+        .accessibilityLabel(state.unpushed > 0 ? "\(state.remote), \(state.unpushed) to push" : state.remote)
     }
 
     @ViewBuilder private func section(_ title: String, _ tasks: [TaskItem]) -> some View {

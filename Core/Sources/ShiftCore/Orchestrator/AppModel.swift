@@ -683,22 +683,24 @@ public final class AppModel {
     // MARK: Tasks
 
     /// Creates the task and returns immediately with status `.working`; setup continues in the background.
-    /// `agent`, `baseBranch` and `model` nil mean the project's; `model` "" is the agent's own default.
+    /// `agent`, `baseBranch`, `model` and `permissions` nil mean the project's; `model` "" is the agent's own default.
     @discardableResult
     public func createTask(projectID: Project.ID, prompt: String, attachments: [String] = [],
-                           agent: AgentKind? = nil, baseBranch: String? = nil, model: String? = nil) -> TaskItem.ID? {
+                           agent: AgentKind? = nil, baseBranch: String? = nil, model: String? = nil,
+                           permissions: AgentPermissions? = nil) -> TaskItem.ID? {
         // Another Mac's: it shows up there, and here with its next update.
-        if routed(attachments: attachments, { .createTask(projectID: projectID, prompt: prompt, attachments: $0, agent: agent,
-                                                          baseBranch: baseBranch, model: model) }) {
+        if routed(attachments: attachments, { .createTask(projectID: projectID, prompt: prompt, attachments: $0, agent: agent, baseBranch: baseBranch,
+                                                          model: model, permissions: permissions) }) {
             return nil
         }
         return createTask(projectID: projectID, prompt: prompt, attachments: attachments, agent: agent, baseBranch: baseBranch,
-                          model: model, schedule: nil)
+                          model: model, permissions: permissions, schedule: nil)
     }
 
     /// `schedule`: a run of it, with its base, agent, model and permissions instead of the project's.
     func createTask(projectID: Project.ID, prompt: String, attachments: [String] = [], agent: AgentKind? = nil,
-                    baseBranch: String? = nil, model: String? = nil, schedule: Schedule?, createdBy: TaskItem.ID? = nil) -> TaskItem.ID? {
+                    baseBranch: String? = nil, model: String? = nil, permissions: AgentPermissions? = nil, schedule: Schedule?,
+                    createdBy: TaskItem.ID? = nil) -> TaskItem.ID? {
         let prompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard services != nil, let project = project(projectID), !prompt.isEmpty || !attachments.isEmpty else { return nil }
         let first = Prompt(text: prompt, attachments: attachments)
@@ -712,7 +714,7 @@ public final class AppModel {
             prompts: [first], workingSince: Date())
         // The footer's choices are the new task's own from here on: changing them later leaves it as it is.
         task.model = model.map { $0.isEmpty ? nil : $0 } ?? project.models[task.agent]
-        task.permissions = project.permissions
+        task.permissions = permissions ?? project.permissions
         if let schedule {
             task.agent = schedule.agent
             task.baseBranch = schedule.baseBranch

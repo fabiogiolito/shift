@@ -66,6 +66,31 @@ public struct Schedule: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
+extension Schedule {
+    /// A blank schedule for the form: the project's agent, model, permissions and base, starting at the next full hour.
+    public static func blank(in project: Project, now: Date = Date()) -> Schedule {
+        let hour = Calendar.current.dateInterval(of: .hour, for: now)?.end ?? now
+        return Schedule(projectID: project.id, title: "", prompt: "", baseBranch: project.baseBranch, agent: project.defaultAgent,
+                        model: project.models[project.defaultAgent], permissions: project.permissions,
+                        timing: ScheduleTiming(start: hour))
+    }
+
+    /// Create Schedule from This: a draft that does what the task was asked to do, with its agent, model, permissions
+    /// and base. Several prompts become one, in order, for the user to tidy up in the form.
+    public static func draft(from task: TaskItem, in project: Project, now: Date = Date()) -> Schedule {
+        var schedule = blank(in: project, now: now)
+        let prompts = task.prompts.filter { !$0.isPending }.map(\.agentText).filter { !$0.isEmpty }
+        schedule.title = task.title
+        schedule.prompt = prompts.count == 1 ? prompts[0]
+            : "Do the following, in order:\n\n" + prompts.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n\n")
+        schedule.agent = task.agent
+        schedule.model = task.model
+        schedule.permissions = task.permissions ?? schedule.permissions
+        schedule.baseBranch = task.base(in: project)
+        return schedule
+    }
+}
+
 /// One time a schedule came due, or was run by hand.
 public struct ScheduleRun: Codable, Identifiable, Hashable, Sendable {
     public var id: UUID
