@@ -1085,6 +1085,11 @@ private struct LimitReset: View {
                     if !waits && !(restarts && resetsAt != nil) {
                         Button("Continue Task") { Task { await model.resume(taskID: task.id) } }.buttonStyle(.borderedProminent)
                     }
+                    // Another agent isn't held by this one's limit: the task goes on there now.
+                    ForEach(AgentKind.allCases.filter { $0 != task.agent && model.agentModels(projectID: task.projectID)?[$0] != nil }) { other in
+                        Button("Continue with \(other.displayName)") { Task { await model.setAgent(taskID: task.id, to: other) } }
+                            .buttonStyle(.bordered)
+                    }
                     if model.usage(projectID: task.projectID)[task.agent]?.windows.isEmpty == false {
                         Button("Usage Limits") { showsUsage = true }.buttonStyle(.bordered)
                     }

@@ -1418,6 +1418,7 @@ public final class AppModel {
 
     /// The agent for the task's next prompt. Sessions don't carry over between agents, so it starts a new one
     /// with the task's prompts replayed; the model becomes the project's for that agent. Not while it's working.
+    /// A task paused by its agent's usage limit continues right away on the new one.
     public func setAgent(taskID: TaskItem.ID, to agent: AgentKind) {
         guard let task = task(taskID), task.agent != agent, !task.status.isClosed, installedAgents[agent] != nil,
               !busy.contains(taskID), !settingUp.contains(taskID), runs[taskID]?.active != true else { return }
@@ -1427,6 +1428,10 @@ public final class AppModel {
             $0.model = project(for: task)?.models[agent]
         }
         rememberModel(taskID)
+        if task.isUsageLimited {
+            limitResets[taskID] = nil
+            resume(taskID: taskID)
+        }
     }
 
     /// The model for the task's next prompt; nil is the agent's own default. The project's stays as it is,

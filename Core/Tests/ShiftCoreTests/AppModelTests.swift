@@ -2155,6 +2155,25 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.task(id)?.prompts.last?.isPending, false)
     }
 
+    func testSwitchingAgentContinuesAUsageLimitedTask() async {
+        let codex = MockAgent(kind: .codex)
+        codex.scripts = [[.emit(.finished(.completed(summary: "Done")))]]
+        model = AppModel(services: Services(git: git, agents: [.claudeCode: agent, .codex: codex], servers: servers, ports: ports,
+                                            notifier: notifier, store: store),
+                         worktrees: temp.appendingPathComponent("worktrees"))
+        await model.start()
+        agent.scripts = [[.emit(.sessionStarted(id: "s1")), .emit(.finished(.blocked(reason: "You've hit your usage limit.")))]]
+        let id = model.createTask(projectID: project.id, prompt: "Do it")!
+        await waitForStatus(id, .blocked)
+        XCTAssertTrue(model.task(id)!.isUsageLimited)
+
+        model.setAgent(taskID: id, to: .codex)
+        await waitForStatus(id, .completed)
+        XCTAssertEqual(model.task(id)?.agent, .codex)
+        XCTAssertEqual(codex.requests.count, 1)
+        XCTAssertNil(codex.requests[0].sessionID, "a new session on the other agent")
+    }
+
     func testUsageLimitMessage() {
         XCTAssertTrue(TaskItem.isUsageLimit("You've hit your 5-hour limit · resets 2:30pm (Europe/Lisbon)"))
         XCTAssertTrue(TaskItem.isUsageLimit("You've hit your usage limit."))
