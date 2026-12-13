@@ -280,7 +280,7 @@ struct TaskListView: View {
                     ProgressView().controlSize(.mini)
                 } else {
                     // A filled circle, drawn at 16pt: sized to sit level with the toolbar's symbols.
-                    Image("github").resizable().scaledToFit().frame(width: 16, height: 16)
+                    Image("github").resizable().scaledToFit().frame(width: 18, height: 18)
                 }
                 if state.unpushed > 0 { Text("\(state.unpushed)").monospacedDigit() }
             }

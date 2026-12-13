@@ -117,7 +117,7 @@ struct TaskListView: View {
     @State private var showsUsage = false
     @State private var isOpeningGitHub = false
     /// The GitHub mark is a filled circle, drawn at 16pt: this sizes it to sit level with the toolbar's symbols.
-    @ScaledMetric(relativeTo: .body) private var githubSize: CGFloat = 21
+    @ScaledMetric(relativeTo: .body) private var githubSize: CGFloat = 23
 
     var body: some View {
         let all = model.tasks(in: projectID).sorted { $0.id > $1.id }
