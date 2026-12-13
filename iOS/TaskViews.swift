@@ -116,6 +116,8 @@ struct TaskListView: View {
     @State private var managingTags = false
     @State private var showsUsage = false
     @State private var isOpeningGitHub = false
+    /// The GitHub mark is a filled circle, drawn at 16pt: this sizes it to sit level with the toolbar's symbols.
+    @ScaledMetric(relativeTo: .body) private var githubSize: CGFloat = 21
 
     var body: some View {
         let all = model.tasks(in: projectID).sorted { $0.id > $1.id }
@@ -191,7 +193,7 @@ struct TaskListView: View {
                         .disabled(push.unpushed == 0 || push.isPushing || isPulling)
                     } label: {
                         HStack(spacing: 4) {
-                            if isPulling || push.isPushing { ProgressView() } else { Image("github") }
+                            if isPulling || push.isPushing { ProgressView() } else { Image("github").resizable().scaledToFit().frame(width: githubSize, height: githubSize) }
                             if push.unpushed > 0 { Text(String(push.unpushed)).monospacedDigit() }
                         }
                     }
