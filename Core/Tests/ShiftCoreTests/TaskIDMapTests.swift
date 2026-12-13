@@ -48,6 +48,8 @@ final class TaskIDMapTests: XCTestCase {
             .loadDiff(taskID: 3001), .restartServer(taskID: 3001), .serverLog(taskID: 3001), .build(taskID: 3001, target: target),
             .buildLog(taskID: 3001, target: target), .changeBase(taskID: 3001, to: "dev"), .syncBase(taskID: 3001),
             .fixSyncConflict(taskID: 3001), .logBytes(log: .task(3001), before: nil, length: 1),
+            .setAgent(taskID: 3001, agent: .codex), .setModel(taskID: 3001, model: "o"), .setPermissions(taskID: 3001, permissions: .auto),
+            .setRestartsAfterLimit(taskID: 3001, restarts: true), .loadMergeDiff(taskID: 3001), .imageVersions(taskID: 3001, path: "a.png"),
         ]
         for command in commands {
             let local = command.mapTaskID(map.local)

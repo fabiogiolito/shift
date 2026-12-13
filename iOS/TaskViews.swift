@@ -2,6 +2,7 @@ import AVFoundation
 import PhotosUI
 import ShiftProtocol
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ProjectsView: View {
     @Environment(RemoteModel.self) private var model
@@ -98,6 +99,8 @@ struct TaskListView: View {
     @Environment(RemoteModel.self) private var model
     let projectID: UUID
     @Binding var selection: DetailItem?
+    /// Switches project, at the end of the title menu.
+    var projectPicker: AnyView?
     @State private var isCreating = false
     @State private var isOpeningSite = false
     @State private var isPulling = false
@@ -109,6 +112,10 @@ struct TaskListView: View {
     @State private var tagFilter: Set<String> = []
     /// What the Mac found the search in: replies and changed files, which the phone doesn't have.
     @State private var macMatches: Set<Int> = []
+    @State private var newSchedule: Schedule?
+    @State private var managingTags = false
+    @State private var showsUsage = false
+    @State private var isOpeningGitHub = false
 
     var body: some View {
         let all = model.tasks(in: projectID).sorted { $0.id > $1.id }
@@ -198,6 +205,19 @@ struct TaskListView: View {
             ToolbarSpacer(.fixed)
             ToolbarItem { Button("New Task", systemImage: "plus") { isCreating = true } }
         }
+        // The project's own actions, in its title's menu: the toolbar has no room left on a phone.
+        .toolbarTitleMenu {
+            if let project { projectActions(project) }
+            if let projectPicker {
+                Divider()
+                projectPicker
+            }
+        }
+        .sheet(item: $newSchedule) { ScheduleForm(draft: $0, isNew: true) }
+        .sheet(isPresented: $managingTags) { TagsView(projectID: projectID) }
+        .sheet(isPresented: $showsUsage) {
+            if let project { UsageView(projectID: projectID, agent: project.defaultAgent) }
+        }
         .alert("Pulling \(project?.baseBranch ?? "") conflicts",
                isPresented: Binding(get: { !pullConflicts.isEmpty }, set: { if !$0 { pullConflicts = [] } })) {
             Button("Fix with Agent") { Task { await model.fixPullConflict(projectID: projectID) } }
@@ -251,6 +271,28 @@ struct TaskListView: View {
         // Stays open, so several tags can be picked in one go.
         .menuActionDismissBehavior(.disabled)
         .accessibilityLabel("Filter by tag")
+    }
+
+    /// What the Mac has for the project in its menus: a new schedule, its tags, its agents' usage, its GitHub page.
+    @ViewBuilder private func projectActions(_ project: Project) -> some View {
+        let online = model.link(projectID: projectID) == .online
+        Section {
+            Button("New Schedule…", systemImage: "calendar.badge.plus") { newSchedule = Schedule.blank(in: project) }
+                .disabled(!online)
+            Button("Tags…", systemImage: "tag") { managingTags = true }
+                .disabled(!online || project.tagNames.isEmpty)
+            if model.usage(projectID: projectID).values.contains(where: { !$0.windows.isEmpty }) {
+                Button("Usage Limits", systemImage: "gauge.with.dots.needle.33percent") { showsUsage = true }
+            }
+            Button("Open on GitHub", systemImage: "arrow.up.right.square") {
+                isOpeningGitHub = true
+                Task {
+                    if let url = await model.repositoryURL(projectID: projectID) { openURL(url) }
+                    isOpeningGitHub = false
+                }
+            }
+            .disabled(!online || isOpeningGitHub)
+        }
     }
 
     private func openSite() {
@@ -411,6 +453,12 @@ private struct NewTaskView: View {
     @State private var branches: [String] = []
     /// Sent `/schedule …`: the chat drafts it, and the schedule form opens on the Mac.
     @State private var showsChat = false
+    /// The task's own agent, model ("" the agent's default) and permissions, if picked; nil: the project's.
+    @State private var agent: AgentKind?
+    @State private var modelID: String?
+    @State private var permissions: AgentPermissions?
+    @State private var namingBranch = false
+    @State private var branchName = ""
 
     var body: some View {
         // The Mac's reply can come just ahead of the task itself.
@@ -424,7 +472,7 @@ private struct NewTaskView: View {
             Color.clear
                 .safeAreaBar(edge: .bottom) {
                     PromptBar(placeholder: "What should it do?", focusesOnAppear: true, commands: [.plan, .schedule],
-                              accessory: AnyView(branchMenu), projectID: projectID) { text, attachments in
+                              accessory: AnyView(HStack(spacing: 0) { branchMenu; agentMenu }), projectID: projectID) { text, attachments in
                         // As on the Mac: a plan to review before any task, drafted from the idea; blank without one.
                         if let idea = Prompt.command("plan", text) {
                             planID = await model.createPlan(projectID: projectID, idea: idea, attachments: attachments)
@@ -437,7 +485,8 @@ private struct NewTaskView: View {
                             showsChat = await model.sendChat(projectID: projectID, text: text, attachments: attachments)
                             return showsChat
                         }
-                        taskID = await model.createTask(projectID: projectID, prompt: text, attachments: attachments, baseBranch: base)
+                        taskID = await model.createTask(projectID: projectID, prompt: text, attachments: attachments, baseBranch: base,
+                                                        agent: agent, model: modelID, permissions: permissions)
                         return taskID != nil
                     }
                 }
@@ -446,6 +495,38 @@ private struct NewTaskView: View {
                 .task(id: model.link) {
                     if model.link == .online { branches = await model.branches(projectID: projectID) }
                 }
+                .alert("New Branch", isPresented: $namingBranch) {
+                    TextField("Name", text: $branchName).autocorrectionDisabled().textInputAutocapitalization(.never)
+                    Button("Create") { createBranch() }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("From \(base ?? project?.baseBranch ?? ""). New tasks start from it.")
+                }
+        }
+    }
+
+    private var project: Project? { model.state.projects.first { $0.id == projectID } }
+
+    @ViewBuilder private var agentMenu: some View {
+        if let project {
+            let agent = agent ?? project.defaultAgent
+            AgentMenu(projectID: projectID, agent: agent, modelID: modelID ?? project.models[agent] ?? "",
+                      permissions: permissions ?? project.permissions) { kind, id in
+                self.agent = kind
+                modelID = id
+            } onPermissions: { permissions = $0 }
+        }
+    }
+
+    private func createBranch() {
+        let name = branchName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let project else { return }
+        let source = base ?? project.baseBranch
+        Task {
+            if await model.createBranch(projectID: projectID, name: name, from: source) {
+                branches = await model.branches(projectID: projectID)
+                base = name
+            }
         }
     }
 
@@ -457,6 +538,9 @@ private struct NewTaskView: View {
                 Picker("Starts From", selection: Binding(get: { current }, set: { base = $0 })) {
                     ForEach(branches.contains(current) ? branches : [current] + branches, id: \.self) { Text($0) }
                 }
+                Divider()
+                Button("New Branch…", systemImage: "plus") { branchName = ""; namingBranch = true }
+                    .disabled(model.link(projectID: projectID) != .online)
             } label: {
                 HStack(spacing: 4) {
                     Image("Branch")
@@ -481,6 +565,7 @@ private struct TaskRow: View {
     @State private var addingTag = false
     @State private var confirmingDelete = false
     @State private var text = ""
+    @State private var newSchedule: Schedule?
 
     var body: some View {
         NavigationLink(value: DetailItem.task(task.id)) {
@@ -500,6 +585,7 @@ private struct TaskRow: View {
         }
         .contextMenu { if model.link == .online { menu } }
         .sheet(item: $log) { LogSheet(log: $0, taskID: task.id) }
+        .sheet(item: $newSchedule) { ScheduleForm(draft: $0, isNew: true) }
         .alert("Rename Task", isPresented: $renaming) {
             TextField("Name", text: $text)
             Button("Rename") { Task { await model.rename(taskID: task.id, to: text) } }
@@ -519,8 +605,7 @@ private struct TaskRow: View {
         }
     }
 
-    /// What its status offers, as in the task, then the Mac's context menu, without what only works there
-    /// (Open In, Create Schedule from This).
+    /// What its status offers, as in the task, then the Mac's context menu, without what only works there (Open In).
     @ViewBuilder private var menu: some View {
         let project = model.state.projects.first { $0.id == task.projectID }
         if let project {
@@ -563,9 +648,91 @@ private struct TaskRow: View {
                 Button("New Tag…", systemImage: "plus") { text = ""; addingTag = true }
             }
         }
+        if let project, !task.prompts.isEmpty {
+            Button("Create Schedule from This…", systemImage: "calendar.badge.plus") { newSchedule = Schedule.draft(from: task, in: project) }
+        }
         Button("Rename Task…", systemImage: "pencil") { text = task.title; renaming = true }
         Button("Delete Task…", systemImage: "trash", role: .destructive) { confirmingDelete = true }
     }
+}
+
+/// The project's tags, as the Mac's tag list: rename one, change its color, or take it off every task and plan.
+private struct TagsView: View {
+    @Environment(RemoteModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let projectID: UUID
+    @State private var renaming: String?
+    @State private var newName = ""
+    @State private var deleting: String?
+
+    var body: some View {
+        let project = model.state.projects.first { $0.id == projectID }
+        NavigationStack {
+            List {
+                ForEach(project?.tagNames ?? [], id: \.self) { tag in
+                    HStack {
+                        Menu {
+                            Picker("Color", selection: Binding { project?.color(ofTag: tag) ?? .gray } set: { color in
+                                Task { await model.setTagColor(projectID: projectID, tag, color) }
+                            }) {
+                                ForEach(TagColor.allCases, id: \.self) { color in
+                                    Label { Text(color.rawValue.capitalized) } icon: {
+                                        Image(systemName: "circle.fill").foregroundStyle(color.color)
+                                    }
+                                    .tag(color)
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "circle.fill").foregroundStyle((project?.color(ofTag: tag) ?? .gray).color)
+                                .frame(width: 30, height: 30)
+                        }
+                        .accessibilityLabel("Color of \(tag)")
+                        Text(tag)
+                        Spacer()
+                        let count = model.tasks(in: projectID).filter { $0.has(tag) }.count
+                            + model.plans(in: projectID).filter { ($0.tags ?? []).contains { $0.caseInsensitiveCompare(tag) == .orderedSame } }.count
+                        Text(String(count)).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    .contentShape(.rect)
+                    .onTapGesture { newName = tag; renaming = tag }
+                    .swipeActions {
+                        Button("Delete", systemImage: "trash", role: .destructive) { deleting = tag }
+                        Button("Rename", systemImage: "pencil") { newName = tag; renaming = tag }
+                    }
+                    .contextMenu {
+                        Button("Rename…", systemImage: "pencil") { newName = tag; renaming = tag }
+                        Button("Delete…", systemImage: "trash", role: .destructive) { deleting = tag }
+                    }
+                }
+            }
+            .overlay {
+                if project?.tagNames.isEmpty != false {
+                    EmptyState("No Tags", systemImage: "tag", description: Text("Hold a task to tag it."))
+                }
+            }
+            .navigationTitle("Tags")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done", systemImage: "checkmark") { dismiss() } }
+            .disabled(model.link(projectID: projectID) != .online)
+            .alert("Rename “\(renaming ?? "")”", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+                TextField("Name", text: $newName)
+                Button("Rename") { if let tag = renaming { Task { await model.renameTag(projectID: projectID, tag, to: newName) } } }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Every task and plan with it changes. A name the project already has merges the two.")
+            }
+            .confirmationDialog("Delete “\(deleting ?? "")”?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                                titleVisibility: .visible) {
+                Button("Delete Tag", role: .destructive) { if let tag = deleting { Task { await model.deleteTag(projectID: projectID, tag) } } }
+            } message: {
+                Text("It comes off every task and plan in the project.")
+            }
+        }
+    }
+}
+
+private extension TaskItem {
+    func has(_ tag: String) -> Bool { (tags ?? []).contains { $0.caseInsensitiveCompare(tag) == .orderedSame } }
 }
 
 /// A task's App Log or a Build Log, from its context menu.
@@ -635,10 +802,14 @@ struct TaskDetailView: View {
                     if let about = task.summary ?? task.description { MarkdownText(text: about) }
                     if task.tags?.isEmpty == false { TaskTags(tags: task.tags, project: model.state.projects.first { $0.id == task.projectID }, large: true) }
                     TaskStatusView(task: task)
-                    if let shots = task.screenshots, !shots.isEmpty { ScreenshotsRow(shots: shots.reversed()) }
-                    if let changes, !changes.files.isEmpty { ChangesRow(taskID: taskID, changes: changes) }
-                    // As on the Mac: the main action, then the preview, each as wide as its label.
+                    TaskOrigin(task: task)
                     let project = model.state.projects.first { $0.id == task.projectID }
+                    if let shots = task.screenshots, !shots.isEmpty { ScreenshotsRow(shots: shots.reversed()) }
+                    if let changes, !changes.files.isEmpty {
+                        ChangesRow(taskID: taskID, changes: changes, conflicts: task.status == .conflict,
+                                   base: project.map(task.base(in:)) ?? "")
+                    }
+                    // As on the Mac: the main action, then the preview, each as wide as its label.
                     let hasActions = project.map { !model.actions(for: task, in: $0, openURL: openURL).isEmpty } ?? false
                     if hasActions || model.canPreview(task) {
                         HStack {
@@ -679,6 +850,20 @@ struct TaskDetailView: View {
                 if task.status == .working || task.approvalRequest != nil {
                     Button("Stop", systemImage: "stop.fill") { Task { await model.stop(taskID: taskID) } }
                 }
+                // As the Mac's footer: for the task's next prompt.
+                if !task.status.isClosed, let project = model.state.projects.first(where: { $0.id == task.projectID }) {
+                    AgentMenu(projectID: task.projectID, agent: task.agent, modelID: task.model ?? "",
+                              permissions: task.permissions ?? project.permissions, keepsAgent: task.status == .working,
+                              showsName: false) { kind, id in
+                        Task {
+                            if kind != task.agent { await model.setAgent(taskID: taskID, to: kind) }
+                            await model.setModel(taskID: taskID, to: id.isEmpty ? nil : id)
+                        }
+                    } onPermissions: { permissions in
+                        Task { await model.setPermissions(taskID: taskID, to: permissions) }
+                    }
+                    .disabled(model.link(projectID: task.projectID) != .online)
+                }
             }
             .sheet(item: $openPrompt) { prompt in
                 PromptResponseView(prompt: prompt, turns: responses[prompt.id] ?? [], task: task)
@@ -687,14 +872,47 @@ struct TaskDetailView: View {
                 stream = model.openLog(.task(taskID), agent: task.agent)
             }
             // As on the Mac, and again once the Mac is back.
-            .task(id: task.status == .completed && model.link == .online) {
-                changes = task.status == .completed && model.link == .online ? await model.changes(taskID: taskID) : nil
+            .task(id: [task.status == .completed || task.status == .conflict, model.link == .online]) {
+                let shows = (task.status == .completed || task.status == .conflict) && model.link == .online
+                changes = shows ? await model.changes(taskID: taskID) : nil
             }
             .onDisappear { model.closeLog(.task(taskID)) }
         } else {
             EmptyState("Task Not Found", systemImage: "questionmark.folder", description: Text("It was deleted on your Mac."))
         }
     }
+}
+
+/// The schedule that started the task, and the task whose agent created it, each opening it.
+private struct TaskOrigin: View {
+    @Environment(RemoteModel.self) private var model
+    let task: TaskItem
+
+    var body: some View {
+        let schedule = task.scheduleID.flatMap(model.schedule)
+        let parent = task.createdBy.flatMap(model.task)
+        if schedule != nil || parent != nil {
+            VStack(alignment: .leading, spacing: 8) {
+                if let schedule {
+                    NavigationLink(value: ScheduleLink(id: schedule.id)) {
+                        Label("Started by the schedule “\(schedule.title)” \(Schedule.shortDate(task.createdAt))", systemImage: schedule.symbol)
+                    }
+                }
+                if let parent {
+                    NavigationLink(value: parent.id) {
+                        Label("Created by #\(parent.number) \(parent.title)", systemImage: "arrow.turn.down.right")
+                            .lineLimit(1)
+                    }
+                }
+            }
+            .font(.subheadline)
+        }
+    }
+}
+
+/// Opens a schedule inside the detail column, from a task it started.
+struct ScheduleLink: Hashable {
+    let id: UUID
 }
 
 /// What the task is waiting for, and the way to answer it.
@@ -763,11 +981,7 @@ private struct ResponsePanel: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                     MarkdownText(text: task.isSignedOut ? "Sign in again on your Mac, and this task continues where it stopped."
                                  : task.question ?? task.blockedReason ?? "")
-                    if task.isUsageLimited {
-                        Text(task.staysPausedAfterLimit == true ? "Continue it once the limit resets."
-                             : "It restarts automatically when the limit resets.")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
+                    if task.isUsageLimited { LimitReset(task: task) }
                 }
                 if task.isSignedOut {
                     // Nothing reaches a signed-out agent.
@@ -830,6 +1044,49 @@ private struct ResponsePanel: View {
             if await model.sendPrompt(taskID: task.id, text: options[choice]) { self.choice = nil }
             isSending = false
         }
+    }
+}
+
+/// A usage-limited task: a countdown to the reset, whether it restarts by itself then, and Continue Task once it has
+/// reset (or when nothing says when), as on the Mac.
+private struct LimitReset: View {
+    @Environment(RemoteModel.self) private var model
+    let task: TaskItem
+    @State private var showsUsage = false
+
+    var body: some View {
+        let restarts = task.staysPausedAfterLimit != true
+        // Re-read every few seconds: the reset passing changes it.
+        TimelineView(.periodic(from: .now, by: 5)) { _ in
+            let resetsAt = model.limitResetsAt(task)
+            let waits = resetsAt.map { $0 > .now } == true
+            VStack(alignment: .leading, spacing: 10) {
+                if let resetsAt, waits {
+                    HStack(spacing: 4) {
+                        Text(restarts ? "Restarts automatically in" : "Limit resets in")
+                        Text(timerInterval: Date.now...max(resetsAt, .now), countsDown: true).monospacedDigit()
+                    }
+                } else {
+                    Text(restarts && resetsAt != nil ? "Limit has reset, restarting…" : "Continue once the limit has reset.")
+                }
+                Toggle("Restart task automatically", isOn: Binding(get: { restarts }, set: { on in
+                    Task { await model.setRestartsAfterLimit(taskID: task.id, on) }
+                }))
+                .foregroundStyle(.primary)
+                HStack {
+                    if !waits && !(restarts && resetsAt != nil) {
+                        Button("Continue Task") { Task { await model.resume(taskID: task.id) } }.buttonStyle(.borderedProminent)
+                    }
+                    if model.usage(projectID: task.projectID)[task.agent]?.windows.isEmpty == false {
+                        Button("Usage Limits") { showsUsage = true }.buttonStyle(.bordered)
+                    }
+                }
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .disabled(model.link(projectID: task.projectID) != .online)
+        }
+        .sheet(isPresented: $showsUsage) { UsageView(projectID: task.projectID, agent: task.agent) }
     }
 }
 
@@ -1466,10 +1723,13 @@ private struct TaskActions: View {
 private struct ChangesRow: View {
     let taskID: Int
     let changes: DiffSummary
+    /// It doesn't merge cleanly: the diff can show the merge into its base instead.
+    let conflicts: Bool
+    let base: String
 
     var body: some View {
         NavigationLink {
-            ChangesView(taskID: taskID, changes: changes)
+            ChangesView(taskID: taskID, changes: changes, conflicts: conflicts, base: base)
         } label: {
             HStack(spacing: 6) {
                 Text("\(changes.files.count) \(changes.files.count == 1 ? "file" : "files") changed").foregroundStyle(.secondary)
@@ -1484,12 +1744,18 @@ private struct ChangesRow: View {
     }
 }
 
-/// Every changed file's diff on one page, each under a heading with its stats.
+/// Every changed file's diff on one page, each under a heading with its stats. A changed image shows as it was and as
+/// it is. A task that conflicts can show Merge Preview instead: what merging into its base would do, conflicts marked.
 private struct ChangesView: View {
     @Environment(RemoteModel.self) private var model
     let taskID: Int
     let changes: DiffSummary
+    let conflicts: Bool
+    let base: String
     @State private var diffs: [FileDiff]?
+    @State private var showingMerge = false
+    /// The files that conflict with the base, marked in Merge Preview.
+    @State private var conflicted: [String] = []
 
     var body: some View {
         Group {
@@ -1498,9 +1764,13 @@ private struct ChangesView: View {
                     LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) {
                         ForEach(diffs) { diff in
                             Section {
-                                FileDiffBody(diff: diff).padding(.bottom, 16)
+                                if !showingMerge && diff.change.isImage {
+                                    DiffImages(taskID: taskID, change: diff.change).padding(.bottom, 16)
+                                } else {
+                                    FileDiffBody(diff: diff).padding(.bottom, 16)
+                                }
                             } header: {
-                                FileChangeRow(change: diff.change)
+                                FileChangeRow(change: diff.change, conflicts: showingMerge && conflicted.contains(diff.change.path))
                                     .padding(.horizontal)
                                     .padding(.vertical, 10)
                                     .background(.bar)
@@ -1511,20 +1781,107 @@ private struct ChangesView: View {
             } else if diffs == nil {
                 ProgressView()
             } else {
-                EmptyState("No Diff", systemImage: "doc", description: Text("Couldn't load the changes."))
+                EmptyState("No Diff", systemImage: "doc",
+                           description: Text(showingMerge ? "Merging would not change \(base)." : "Couldn't load the changes."))
             }
         }
-        .navigationTitle("\(changes.files.count) \(changes.files.count == 1 ? "File" : "Files") Changed")
+        .navigationTitle(showingMerge ? "Merging into \(base)" : "\(changes.files.count) \(changes.files.count == 1 ? "File" : "Files") Changed")
         .navigationBarTitleDisplayMode(.inline)
-        .task { diffs = await model.diff(taskID: taskID) ?? [] }
+        .toolbar {
+            if conflicts {
+                ToolbarItem(placement: .bottomBar) {
+                    Picker("Show", selection: $showingMerge) {
+                        Text("Changes").tag(false)
+                        Text("Merge Preview").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                }
+            }
+        }
+        .task(id: showingMerge) {
+            diffs = nil
+            diffs = await (showingMerge ? model.mergeDiff(taskID: taskID) : model.diff(taskID: taskID)) ?? []
+        }
+        .task { if conflicts { conflicted = await model.conflictedFiles(taskID: taskID) } }
     }
+}
+
+/// A changed image: the new one if added, the old one if deleted, both if changed. A tap opens one full screen.
+private struct DiffImages: View {
+    @Environment(RemoteModel.self) private var model
+    let taskID: Int
+    let change: FileChange
+    @State private var versions: (before: UIImage?, after: UIImage?)?
+    @State private var loaded = false
+    @State private var open: UIImage?
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            if let versions {
+                if let before = versions.before { thumbnail(before, label: versions.after == nil ? nil : "Before") }
+                if let after = versions.after { thumbnail(after, label: versions.before == nil ? nil : "After") }
+                if versions.before == nil && versions.after == nil { unavailable }
+            } else if loaded {
+                unavailable
+            } else {
+                ProgressView()
+            }
+        }
+        .padding(.horizontal)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .task(id: change) {
+            versions = await model.imageVersions(taskID: taskID, path: change.path)
+            loaded = true
+        }
+        .fullScreenCover(item: Binding(get: { open.map(IdentifiedImage.init) }, set: { open = $0?.image })) { shown in
+            NavigationStack {
+                ZoomableImage(image: shown.image)
+                    .navigationTitle((change.path as NSString).lastPathComponent)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { Button("Done", systemImage: "xmark") { open = nil } }
+            }
+        }
+    }
+
+    private var unavailable: some View {
+        Text("Binary file, no diff to show.").font(.footnote).foregroundStyle(.secondary)
+    }
+
+    private func thumbnail(_ image: UIImage, label: String?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button { open = image } label: {
+                Image(uiImage: image).resizable().scaledToFit()
+                    .frame(maxWidth: 160, maxHeight: 160)
+                    .background(Color(.secondarySystemBackground))
+                    .clipShape(.rect(cornerRadius: 8))
+                    .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.separator) }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label.map { "\($0), \((change.path as NSString).lastPathComponent)" } ?? (change.path as NSString).lastPathComponent)
+            if let label { Text(label).font(.caption).foregroundStyle(.secondary) }
+        }
+    }
+}
+
+private struct IdentifiedImage: Identifiable {
+    let image: UIImage
+    var id: ObjectIdentifier { ObjectIdentifier(image) }
+}
+
+extension FileChange {
+    /// Shown as pictures rather than a diff.
+    var isImage: Bool { UTType(filenameExtension: (path as NSString).pathExtension)?.conforms(to: .image) == true }
 }
 
 private struct FileChangeRow: View {
     let change: FileChange
+    var conflicts = false
 
     var body: some View {
         HStack(spacing: 8) {
+            if conflicts {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityLabel("Conflicts")
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text((change.path as NSString).lastPathComponent).fontWeight(.semibold).lineLimit(1)
                 let folder = (change.path as NSString).deletingLastPathComponent

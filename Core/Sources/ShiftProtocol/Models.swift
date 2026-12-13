@@ -9,7 +9,7 @@ public enum AgentKind: String, Codable, CodingKeyRepresentable, CaseIterable, Se
 }
 
 /// A model an agent can run, e.g. `opus` / "Opus".
-public struct AgentModel: Hashable, Identifiable, Sendable {
+public struct AgentModel: Codable, Hashable, Identifiable, Sendable {
     /// What the agent's CLI takes as its model.
     public var id: String
     public var name: String

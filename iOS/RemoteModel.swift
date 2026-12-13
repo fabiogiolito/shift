@@ -214,10 +214,12 @@ final class RemoteModel {
 
     static let notInDemo = "Not available in the demo. Connect to your Mac to use Shift."
 
-    /// The new task, with the project's default agent. nil if it couldn't be started, having said why.
-    func createTask(projectID: UUID, prompt: String, attachments: [String], baseBranch: String? = nil) async -> Int? {
-        guard case .taskID(let id)? = await perform(.createTask(projectID: projectID, prompt: prompt, attachments: attachments, agent: nil,
-                                                                baseBranch: baseBranch)) else { return nil }
+    /// The new task. `agent`, `model` ("" the agent's own default) and `permissions` nil are the project's.
+    /// nil if it couldn't be started, having said why.
+    func createTask(projectID: UUID, prompt: String, attachments: [String], baseBranch: String? = nil,
+                    agent: AgentKind? = nil, model: String? = nil, permissions: AgentPermissions? = nil) async -> Int? {
+        guard case .taskID(let id)? = await perform(.createTask(projectID: projectID, prompt: prompt, attachments: attachments, agent: agent,
+                                                                baseBranch: baseBranch, model: model, permissions: permissions)) else { return nil }
         if id == nil { lastError = "Your Mac couldn't start this task." }
         return id
     }
@@ -315,6 +317,63 @@ final class RemoteModel {
         return nil
     }
 
+    // MARK: Agent
+
+    /// The agents installed on the project's Mac, with their models. nil: a Mac too old to say, which can't change them.
+    func agentModels(projectID: UUID) -> [AgentKind: [AgentModel]]? {
+        isDemo ? nil : client(projectID: projectID)?.state.agentModels
+    }
+
+    /// Its agents' usage, as the project's Mac reads it.
+    func usage(projectID: UUID) -> [AgentKind: AgentUsage] {
+        (isDemo ? nil : client(projectID: projectID)?.state.usage) ?? state.usage
+    }
+
+    func modelName(_ id: String?, for agent: AgentKind, projectID: UUID) -> String {
+        guard let id, !id.isEmpty else { return "Default model" }
+        return agentModels(projectID: projectID)?[agent]?.first { $0.id == id }?.name ?? id
+    }
+
+    func setAgent(taskID: Int, to agent: AgentKind) async { await perform(.setAgent(taskID: taskID, agent: agent)) }
+    func setModel(taskID: Int, to model: String?) async { await perform(.setModel(taskID: taskID, model: model)) }
+    func setPermissions(taskID: Int, to permissions: AgentPermissions) async {
+        await perform(.setPermissions(taskID: taskID, permissions: permissions))
+    }
+    func setRestartsAfterLimit(taskID: Int, _ restarts: Bool) async {
+        await perform(.setRestartsAfterLimit(taskID: taskID, restarts: restarts))
+    }
+
+    /// When a usage-limited task's limit resets, as the Mac reckons it: its agent's usage, or else the agent's message.
+    /// May be in the past; nil when nothing says when.
+    func limitResetsAt(_ task: TaskItem) -> Date? {
+        guard task.isUsageLimited else { return nil }
+        return usage(projectID: task.projectID)[task.agent]?.limitResetsAt
+            ?? task.blockedReason.flatMap { TaskItem.limitReset(in: $0, after: task.prompts.last?.date ?? task.createdAt) }
+    }
+
+    // MARK: Project
+
+    /// False if it couldn't be made, having said why.
+    func createBranch(projectID: UUID, name: String, from source: String) async -> Bool {
+        await perform(.createBranch(projectID: projectID, name: name, from: source)) != nil
+    }
+
+    /// The project's GitHub page. nil if it has none, having said so.
+    func repositoryURL(projectID: UUID) async -> URL? {
+        guard case .url(let url)? = await perform(.repositoryURL(projectID: projectID)) else { return nil }
+        return url
+    }
+
+    func renameTag(projectID: UUID, _ tag: String, to name: String) async { await perform(.renameTag(projectID: projectID, tag: tag, to: name)) }
+    func setTagColor(projectID: UUID, _ tag: String, _ color: TagColor) async {
+        await perform(.setTagColor(projectID: projectID, tag: tag, color: color))
+    }
+    func deleteTag(projectID: UUID, _ tag: String) async { await perform(.deleteTag(projectID: projectID, tag: tag)) }
+
+    /// False if it wasn't saved, having said why.
+    func saveSchedule(_ schedule: Schedule) async -> Bool { await perform(.saveSchedule(schedule)) != nil }
+    func deleteSchedule(_ id: UUID) async { await perform(.deleteSchedule(scheduleID: id)) }
+
     func merge(taskID: Int) async { await perform(.merge(taskID: taskID)) }
     func rename(taskID: Int, to title: String) async { await perform(.rename(taskID: taskID, title: title)) }
     func delete(taskID: Int) async { await perform(.delete(taskID: taskID)) }
@@ -376,6 +435,24 @@ final class RemoteModel {
     func diff(taskID: Int) async -> [FileDiff]? {
         guard case .diff(let files)? = await perform(.loadDiff(taskID: taskID)) else { return nil }
         return files
+    }
+
+    /// What merging the task into its base would do now, conflict markers and all.
+    func mergeDiff(taskID: Int) async -> [FileDiff]? {
+        guard case .diff(let files)? = await perform(.loadMergeDiff(taskID: taskID)) else { return nil }
+        return files
+    }
+
+    /// The files it conflicts in with its base. Empty if it can't be had.
+    func conflictedFiles(taskID: Int) async -> [String] {
+        guard case .files(let files)? = await perform(.conflictedFiles(taskID: taskID), quietly: true) else { return [] }
+        return files
+    }
+
+    /// A changed image as it was on the base and as it is now; nil for a side that doesn't exist. nil if it can't be had.
+    func imageVersions(taskID: Int, path: String) async -> (before: UIImage?, after: UIImage?)? {
+        guard case .images(let before, let after)? = await perform(.imageVersions(taskID: taskID, path: path), quietly: true) else { return nil }
+        return (before.flatMap(UIImage.init(data:)), after.flatMap(UIImage.init(data:)))
     }
 
     /// Saves an image on the project's Mac. Its path there goes in a prompt's `attachments`.

@@ -21,26 +21,13 @@ extension AppModel {
 
     /// A blank schedule for the form: the project's agent, model, permissions and base, starting at the next full hour.
     public func newSchedule(projectID: Project.ID, now: Date = Date()) -> Schedule? {
-        guard let project = project(projectID) else { return nil }
-        let hour = Calendar.current.dateInterval(of: .hour, for: now)?.end ?? now
-        return Schedule(projectID: projectID, title: "", prompt: "", baseBranch: project.baseBranch, agent: project.defaultAgent,
-                        model: project.models[project.defaultAgent], permissions: project.permissions,
-                        timing: ScheduleTiming(start: hour))
+        project(projectID).map { Schedule.blank(in: $0, now: now) }
     }
 
-    /// Create Schedule from This: a draft that does what the task was asked to do, with its agent, model, permissions
-    /// and base. Several prompts become one, in order, for the user to tidy up in the form.
+    /// Create Schedule from This: see `Schedule.draft(from:in:)`.
     public func scheduleDraft(fromTask taskID: TaskItem.ID) -> Schedule? {
-        guard let task = task(taskID), var schedule = newSchedule(projectID: task.projectID) else { return nil }
-        let prompts = task.prompts.filter { !$0.isPending }.map(\.agentText).filter { !$0.isEmpty }
-        schedule.title = task.title
-        schedule.prompt = prompts.count == 1 ? prompts[0]
-            : "Do the following, in order:\n\n" + prompts.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n\n")
-        schedule.agent = task.agent
-        schedule.model = task.model
-        schedule.permissions = task.permissions ?? schedule.permissions
-        schedule.baseBranch = project(task.projectID).map(task.base(in:)) ?? schedule.baseBranch
-        return schedule
+        guard let task = task(taskID), let project = project(task.projectID) else { return nil }
+        return Schedule.draft(from: task, in: project)
     }
 
     /// What the form saves: a new schedule, or changes to one. An empty title becomes the prompt's first words.

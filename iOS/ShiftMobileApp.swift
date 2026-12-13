@@ -116,13 +116,11 @@ struct RootView: View {
             ProjectsView(selection: pickedProject)
         } content: {
             if let project = currentProject {
-                TaskListView(projectID: project.id, selection: $selection)
+                TaskListView(projectID: project.id, selection: $selection, projectPicker: AnyView(
+                    Picker("Project", selection: Binding { project.id } set: { pickedProject.wrappedValue = $0 }) {
+                        ForEach(model.state.projects) { Text($0.name).tag($0.id) }
+                    }))
                     .id(project.id)
-                    .toolbarTitleMenu {
-                        Picker("Project", selection: Binding { project.id } set: { pickedProject.wrappedValue = $0 }) {
-                            ForEach(model.state.projects) { Text($0.name).tag($0.id) }
-                        }
-                    }
             }
         } detail: {
             NavigationStack(path: $detailPath) {
@@ -137,6 +135,7 @@ struct RootView: View {
                 }
                 .id(selection) // Fresh state for each item picked.
                 .navigationDestination(for: Int.self) { TaskDetailView(taskID: $0) }
+                .navigationDestination(for: ScheduleLink.self) { ScheduleDetailView(scheduleID: $0.id) }
             }
             .onChange(of: selection) { detailPath = NavigationPath() }
         }

@@ -185,6 +185,7 @@ public final class RemoteServer {
         snapshot.pushStates = model.pushStates
         snapshot.plans = model.plans
         snapshot.planActivity = model.planActivity
+        snapshot.agentModels = Dictionary(uniqueKeysWithValues: model.installedAgents.keys.map { ($0, model.models[$0] ?? []) })
         return snapshot
     }
 
@@ -276,9 +277,9 @@ public final class RemoteServer {
 
     private func run(_ command: RemoteCommand, on model: AppModel) async -> Result<RemoteResult, Error> {
         switch command {
-        case .createTask(let projectID, let prompt, let attachments, let agent, let base):
+        case .createTask(let projectID, let prompt, let attachments, let agent, let base, let modelID, let permissions):
             return .success(.taskID(model.createTask(projectID: projectID, prompt: prompt, attachments: attachments, agent: agent,
-                                                     baseBranch: base)))
+                                                     baseBranch: base, model: modelID, permissions: permissions)))
         case .sendPrompt(let id, let text, let attachments): model.sendPrompt(taskID: id, text: text, attachments: attachments)
         case .answerApproval(let id, let allow): model.answerApproval(taskID: id, allow: allow)
         case .stop(let id): model.stop(taskID: id)
@@ -325,9 +326,9 @@ public final class RemoteServer {
             return .success(.logBytes(offset: start, data: await model.logBytes(log, from: start, length: Int(end - start))))
         case .saveScheduleDraft(let id):
             // Only what the phone was shown: not a draft that changed on the Mac since.
-            guard let draft = model.scheduleDraft, draft.id == id else { return .failure(ScheduleDraftGone()) }
+            guard let draft = model.scheduleDraft, draft.id == id else { return .failure(CommandFailure("That schedule was already saved or closed on your Mac.")) }
             guard !draft.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                return .failure(ScheduleDraftGone(message: "The schedule has no prompt yet. Finish it in Shift on your Mac."))
+                return .failure(CommandFailure("The schedule has no prompt yet. Finish it in Shift on your Mac."))
             }
             model.saveSchedule(draft)
             model.scheduleDraft = nil
@@ -343,6 +344,40 @@ public final class RemoteServer {
         case .approvePlan(let id): return .success(.taskID(await model.approvePlan(id)))
         case .addPlanTags(let id, let tags): model.addTags(planID: id, tags)
         case .removePlanTag(let id, let tag): model.removeTag(planID: id, tag)
+        case .setAgent(let id, let agent): model.setAgent(taskID: id, to: agent)
+        case .setModel(let id, let modelID): model.setModel(taskID: id, to: modelID)
+        case .setPermissions(let id, let permissions): model.setPermissions(taskID: id, to: permissions)
+        case .setRestartsAfterLimit(let id, let restarts): model.setRestartsAfterLimit(taskID: id, restarts)
+        case .loadMergeDiff(let id): return await model.loadMergeDiff(taskID: id).map(RemoteResult.diff)
+        case .imageVersions(let id, let path):
+            // Only one of the task's changed files: the path goes into the worktree and the base as given.
+            guard let change = await model.changes(taskID: id)?.files.first(where: { $0.path == path }) else {
+                return .failure(CommandFailure("That file isn't one of the task's changes."))
+            }
+            let (before, after) = await model.imageVersions(taskID: id, change: change)
+            // The base's copy is in a temporary folder of its own.
+            defer { if let before { try? FileManager.default.removeItem(at: before.deletingLastPathComponent()) } }
+            return .success(.images(before: before.flatMap { try? Data(contentsOf: $0) }, after: after.flatMap { try? Data(contentsOf: $0) }))
+        case .createBranch(let id, let name, let source): _ = await model.createBranch(projectID: id, name: name, from: source)
+        case .repositoryURL(let id): return .success(.url(await model.repositoryURL(projectID: id)))
+        case .renameTag(let id, let tag, let name): model.renameTag(projectID: id, tag, to: name)
+        case .setTagColor(let id, let tag, let color): model.setTagColor(projectID: id, tag, color)
+        case .deleteTag(let id, let tag): model.deleteTag(projectID: id, tag)
+        case .saveSchedule(var schedule):
+            guard model.projects.contains(where: { $0.id == schedule.projectID }) else { return .failure(CommandFailure("No such project on this Mac.")) }
+            guard !schedule.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return .failure(CommandFailure("A schedule needs a prompt."))
+            }
+            // Its runs and its creator are this Mac's: the phone's copy has its own task IDs in them.
+            if let old = model.schedules.first(where: { $0.id == schedule.id }) {
+                schedule.projectID = old.projectID
+                schedule.createdBy = old.createdBy
+            } else {
+                schedule.runs = []
+                schedule.createdBy = nil
+            }
+            model.saveSchedule(schedule)
+        case .deleteSchedule(let id): model.deleteSchedule(id)
         case .baseServerURL(let id):
             let url = await model.baseServerURL(projectID: id)
             // ponytail: stays shared until Tailscale's serve config is reset; it only points at a port on this Mac,
@@ -354,8 +389,9 @@ public final class RemoteServer {
     }
 }
 
-private struct ScheduleDraftGone: LocalizedError {
-    var message = "That schedule was already saved or closed on your Mac."
+private struct CommandFailure: LocalizedError {
+    var message: String
+    init(_ message: String) { self.message = message }
     var errorDescription: String? { message }
 }
 

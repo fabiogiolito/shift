@@ -64,8 +64,10 @@ public struct CommandRequest: Codable, Equatable, Sendable {
 
 /// `AppModel`'s public methods, one to one. Project settings and adding projects aren't here: those stay on the Mac.
 public enum RemoteCommand: Codable, Equatable, Sendable {
-    /// `baseBranch` nil means the project's. A Mac from before it starts from the project's.
-    case createTask(projectID: UUID, prompt: String, attachments: [String], agent: AgentKind?, baseBranch: String? = nil)
+    /// `baseBranch`, `model` and `permissions` nil mean the project's; `model` "" is the agent's own default.
+    /// A Mac from before them uses the project's.
+    case createTask(projectID: UUID, prompt: String, attachments: [String], agent: AgentKind?, baseBranch: String? = nil,
+                    model: String? = nil, permissions: AgentPermissions? = nil)
     case sendPrompt(taskID: Int, text: String, attachments: [String])
     case answerApproval(taskID: Int, allow: Bool)
     case stop(taskID: Int)
@@ -133,6 +135,26 @@ public enum RemoteCommand: Codable, Equatable, Sendable {
     /// Comma-separated, as `AppModel.addTags(planID:)`.
     case addPlanTags(planID: UUID, tags: String)
     case removePlanTag(planID: UUID, tag: String)
+    /// The agent, model (nil: the agent's own default) and permissions for the task's next prompt, as the Mac's footer.
+    /// A Mac from before these (up to `deleteSchedule`) doesn't know them.
+    case setAgent(taskID: Int, agent: AgentKind)
+    case setModel(taskID: Int, model: String?)
+    case setPermissions(taskID: Int, permissions: AgentPermissions)
+    /// Whether a task paused by a usage limit restarts by itself when it resets.
+    case setRestartsAfterLimit(taskID: Int, restarts: Bool)
+    /// Answered with `.diff`: what merging the task into its base would do now, conflicts included.
+    case loadMergeDiff(taskID: Int)
+    /// Answered with `.images`: a changed image as it was on the base and as it is in the task. Only the task's changed files.
+    case imageVersions(taskID: Int, path: String)
+    case createBranch(projectID: UUID, name: String, from: String)
+    /// Answered with `.url`: the project's GitHub page.
+    case repositoryURL(projectID: UUID)
+    case renameTag(projectID: UUID, tag: String, to: String)
+    case setTagColor(projectID: UUID, tag: String, color: TagColor)
+    case deleteTag(projectID: UUID, tag: String)
+    /// A new schedule or changes to one, as the Mac's form saves them. Its runs and who created it stay the Mac's.
+    case saveSchedule(Schedule)
+    case deleteSchedule(scheduleID: UUID)
 }
 
 public enum RemoteResult: Codable, Equatable, Sendable {
@@ -148,6 +170,8 @@ public enum RemoteResult: Codable, Equatable, Sendable {
     /// Where `data` starts in the log.
     case logBytes(offset: UInt64, data: Data)
     case planID(UUID?)
+    /// A side that doesn't exist (added, deleted) is nil.
+    case images(before: Data?, after: Data?)
 }
 
 public struct AttachmentUploaded: Codable, Equatable, Sendable {
@@ -184,6 +208,8 @@ public enum ServerMessage: Codable, Equatable, Sendable {
     /// All of them, whenever any changes. An older phone skips these.
     case plans([Plan])
     case planActivity([UUID: String])
+    /// All of them, whenever any changes. An older phone skips it.
+    case agentModels([AgentKind: [AgentModel]])
     /// One reply per `.command`: a result, or why there is none.
     case reply(id: Int, result: RemoteResult?, error: String?)
     /// Bytes of a subscribed log, from `offset`.
@@ -213,6 +239,8 @@ public struct RemoteSnapshot: Codable, Equatable, Sendable {
     public var plans: [Plan]?
     /// What the agent is doing in each plan it's writing. No entry: not writing it.
     public var planActivity: [UUID: String]?
+    /// The agents installed on the Mac, with the models each can run. Nil: an older Mac.
+    public var agentModels: [AgentKind: [AgentModel]]?
 
     public init() {}
 
@@ -245,6 +273,7 @@ public struct RemoteSnapshot: Codable, Equatable, Sendable {
         if pushStates != old.pushStates { messages.append(.pushStates(pushStates ?? [:])) }
         if plans != old.plans { messages.append(.plans(plans ?? [])) }
         if planActivity != old.planActivity { messages.append(.planActivity(planActivity ?? [:])) }
+        if agentModels != old.agentModels { messages.append(.agentModels(agentModels ?? [:])) }
         return messages
     }
 
@@ -270,6 +299,7 @@ public struct RemoteSnapshot: Codable, Equatable, Sendable {
         case .pushStates(let states): pushStates = states
         case .plans(let plans): self.plans = plans
         case .planActivity(let activity): planActivity = activity
+        case .agentModels(let models): agentModels = models
         case .hello, .reply, .log: break
         }
     }
@@ -371,17 +401,21 @@ extension RemoteCommand {
 
     public var subject: Subject {
         switch self {
-        case .createTask(let id, _, _, _, _), .push(let id), .sendChat(let id, _, _), .answerChatApproval(let id, _), .stopChat(let id),
+        case .createTask(let id, _, _, _, _, _, _), .push(let id), .sendChat(let id, _, _), .answerChatApproval(let id, _), .stopChat(let id),
              .newChat(let id), .baseServerURL(let id), .branches(let id), .pull(let id), .fixPullConflict(let id),
-             .projectIcon(let id), .searchTasks(let id, _), .createPlan(let id, _, _):
+             .projectIcon(let id), .searchTasks(let id, _), .createPlan(let id, _, _), .createBranch(let id, _, _),
+             .repositoryURL(let id), .renameTag(let id, _, _), .setTagColor(let id, _, _), .deleteTag(let id, _):
             .project(id)
+        case .saveSchedule(let schedule): .project(schedule.projectID)
         case .sendPrompt(let id, _, _), .answerApproval(let id, _), .stop(let id), .resume(let id), .rename(let id, _), .merge(let id),
              .delete(let id), .archive(let id), .addTags(let id, _), .removeTag(let id, _), .resolveConflict(let id),
              .conflictedFiles(let id), .pushBranch(let id), .pullRequestURL(let id), .loadChanges(let id), .loadDiff(let id),
              .restartServer(let id), .serverLog(let id), .build(let id, _), .buildLog(let id, _), .changeBase(let id, _),
-             .syncBase(let id), .fixSyncConflict(let id):
+             .syncBase(let id), .fixSyncConflict(let id), .setAgent(let id, _), .setModel(let id, _), .setPermissions(let id, _),
+             .setRestartsAfterLimit(let id, _), .loadMergeDiff(let id), .imageVersions(let id, _):
             .task(id)
-        case .runScheduleNow(let id), .setSchedulePaused(let id, _), .saveScheduleDraft(let id), .discardScheduleDraft(let id):
+        case .runScheduleNow(let id), .setSchedulePaused(let id, _), .saveScheduleDraft(let id), .discardScheduleDraft(let id),
+             .deleteSchedule(let id):
             .schedule(id)
         case .planText(let id), .savePlanText(let id, _), .revisePlan(let id, _, _), .stopPlan(let id), .deletePlan(let id),
              .approvePlan(let id), .addPlanTags(let id, _), .removePlanTag(let id, _):
@@ -416,6 +450,12 @@ extension RemoteCommand {
         case .changeBase(let id, let base): .changeBase(taskID: change(id), to: base)
         case .syncBase(let id): .syncBase(taskID: change(id))
         case .fixSyncConflict(let id): .fixSyncConflict(taskID: change(id))
+        case .setAgent(let id, let agent): .setAgent(taskID: change(id), agent: agent)
+        case .setModel(let id, let model): .setModel(taskID: change(id), model: model)
+        case .setPermissions(let id, let permissions): .setPermissions(taskID: change(id), permissions: permissions)
+        case .setRestartsAfterLimit(let id, let restarts): .setRestartsAfterLimit(taskID: change(id), restarts: restarts)
+        case .loadMergeDiff(let id): .loadMergeDiff(taskID: change(id))
+        case .imageVersions(let id, let path): .imageVersions(taskID: change(id), path: path)
         case .logBytes(.task(let id), let before, let length): .logBytes(log: .task(change(id)), before: before, length: length)
         default: self
         }
