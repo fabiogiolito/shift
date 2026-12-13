@@ -50,6 +50,8 @@ if [ -n "$IOS" ]; then
     xcrun simctl install "$SIMULATOR" "$DERIVED/Build/Products/Debug-iphonesimulator/ShiftMobile.app" >&2
     SIMCTL_CHILD_SHIFT_SERVER="http://127.0.0.1:$(cat "$HOME_DIR/remote-port")?token=$(cat "$HOME_DIR/remote-dev-token")" \
       xcrun simctl launch --terminate-running-process "$SIMULATOR" com.fabiogiolito.shift.mobile.dev >&2
+    # Shows it: Device Hub since Xcode 27, Simulator.app before it.
+    open -b com.apple.dt.Devices 2>/dev/null || open -a Simulator
   fi
 fi
 echo "$PWD/$DERIVED/Build/Products/$CONFIG/Shift.app"

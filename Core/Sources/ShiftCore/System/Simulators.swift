@@ -26,7 +26,8 @@ public struct Simulators: SimulatorRunning {
         if !device.isBooted { _ = try await xcrun(["simctl", "bootstatus", device.udid, "-b"]) }
         _ = try await xcrun(["simctl", "install", device.udid, app.path])
         _ = try await xcrun(["simctl", "launch", "--terminate-running-process", device.udid, bundleID], environment: environment)
-        _ = try await runShellCommand("open -a Simulator", directory: app.deletingLastPathComponent(), environment: [:])
+        // Device Hub since Xcode 27, Simulator.app before it.
+        _ = try await runShellCommand("open -b com.apple.dt.Devices || open -a Simulator", directory: app.deletingLastPathComponent(), environment: [:])
     }
 
     /// The booted iOS simulator, else the newest available iPhone, from `simctl list devices available -j`.

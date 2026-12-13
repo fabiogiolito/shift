@@ -258,7 +258,7 @@ public protocol Screenshotting: Sendable {
 /// Puts a built iOS app on a simulator.
 public protocol SimulatorRunning: Sendable {
     /// Installs `app` on the booted simulator (else boots the newest available iPhone), launches it in place of
-    /// the copy already running, and brings Simulator.app forward. `environment` holds the variables for
+    /// the copy already running, and brings Device Hub (or Simulator.app) forward. `environment` holds the variables for
     /// `simctl`: its `SIMCTL_CHILD_` ones reach the app.
     func run(app: URL, environment: [String: String]) async throws
 }
