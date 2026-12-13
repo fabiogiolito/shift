@@ -9,7 +9,7 @@ struct ProjectBar: View {
     static let height: CGFloat = 40
     @Environment(AppModel.self) private var model
     let project: Project
-    /// The task on screen. nil, or merged: the project's own choices.
+    /// The task on screen; closed, it shows what it ran on, read-only. nil: the project's own choices.
     let task: TaskItem?
     /// The task list's width: the left side's.
     let listWidth: CGFloat
@@ -72,41 +72,16 @@ struct ProjectBar: View {
     }
 
     private var agentSide: some View {
-        let task = self.task.flatMap { $0.status.isClosed ? nil : $0 }
+        // A closed task shows what it ran on, but takes no more prompts.
+        let closed = task?.status.isClosed == true
         let agent = task?.agent ?? project.defaultAgent
-        let modelID = task.map { $0.model ?? "" } ?? project.defaultModel
         let permissions = task?.permissions ?? project.permissions
-        let whose = task == nil ? "for new tasks" : "for this task's next prompt"
+        let whose = task == nil ? "for new tasks" : closed ? "this task used" : "for this task's next prompt"
 
         return HStack(spacing: 16) {
-            // One menu for both: a submenu per agent with its models. Picking another agent's model switches agent.
-            Menu {
-                ForEach(AgentKind.allCases) { kind in
-                    let installed = model.installedAgents[kind] != nil
-                    let options = model.models[kind] ?? []
-                    Menu {
-                        Picker("Model", selection: Binding(get: { kind == agent ? modelID : "\u{0}" }, set: { id in
-                            select(kind, id, task: task)
-                        })) {
-                            Text("Default model").tag("")
-                            Divider()
-                            ForEach(options) { Text($0.name).tag($0.id) }
-                            // A saved model the agent no longer lists stays selectable.
-                            if kind == agent, !modelID.isEmpty, !options.contains(where: { $0.id == modelID }) {
-                                Text(modelID).tag(modelID)
-                            }
-                        }
-                        .pickerStyle(.inline)
-                    } label: {
-                        Label(installed ? kind.displayName : "\(kind.displayName) (not installed)", image: kind.icon)
-                    }
-                    // Its session is the agent's own: switching starts a new one, so not in the middle of a turn.
-                    .disabled(!installed || (kind != agent && task?.status == .working))
-                }
-            } label: {
-                Label(modelID.isEmpty ? agent.displayName : model.modelName(modelID, for: agent), image: agent.icon)
-            }
-            .help("Agent and model \(whose)")
+            AgentModelMenu(project: project, task: task)
+                .help("Agent and model \(whose)")
+                .disabled(closed)
 
             Menu {
                 Picker("Permissions", selection: Binding(get: { permissions }, set: { new in
@@ -119,6 +94,7 @@ struct ProjectBar: View {
                 Label(permissions.displayName, systemImage: permissions.symbol)
             }
             .help("Permissions \(whose)")
+            .disabled(closed)
 
             Spacer()
 
@@ -152,19 +128,81 @@ struct ProjectBar: View {
         return text
     }
 
-    private func select(_ kind: AgentKind, _ id: String, task: TaskItem?) {
-        if let task {
-            if kind != task.agent { model.setAgent(taskID: task.id, to: kind) }
-            model.setModel(taskID: task.id, to: id.isEmpty ? nil : id)
-        } else {
-            updateProject { $0.defaultAgent = kind; $0.defaultModel = id }
-        }
-    }
-
     private func updateProject(_ change: (inout Project) -> Void) {
         var updated = project
         change(&updated)
         model.updateProject(updated)
+    }
+}
+
+/// The agent and model of a task's next prompt, or with no task, the project's, which new tasks start with.
+/// One menu for both: a submenu per agent with its models. Picking another agent's model switches agent.
+/// `compact`: just the agent's icon, for the new task field; the menu's checkmark tells the model.
+struct AgentModelMenu: View {
+    @Environment(AppModel.self) private var model
+    let project: Project
+    let task: TaskItem?
+    var compact = false
+
+    var body: some View {
+        let agent = task?.agent ?? project.defaultAgent
+        let modelID = task.map { $0.model ?? "" } ?? project.defaultModel
+        let menu = Menu {
+            ForEach(AgentKind.allCases) { kind in
+                let installed = model.installedAgents[kind] != nil
+                let options = model.models[kind] ?? []
+                Menu {
+                    Picker("Model", selection: Binding(get: { kind == agent ? modelID : "\u{0}" }, set: { id in
+                        select(kind, id)
+                    })) {
+                        Text("Default model").tag("")
+                        Divider()
+                        ForEach(options) { Text($0.name).tag($0.id) }
+                        // A saved model the agent no longer lists stays selectable.
+                        if kind == agent, !modelID.isEmpty, !options.contains(where: { $0.id == modelID }) {
+                            Text(modelID).tag(modelID)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                } label: {
+                    Label(installed ? kind.displayName : "\(kind.displayName) (not installed)", image: kind.icon)
+                }
+                // Its session is the agent's own: switching starts a new one, so not in the middle of a turn.
+                .disabled(!installed || (kind != agent && task?.status == .working))
+            }
+        } label: {
+            // Always the model, never just the agent: the icon says which agent.
+            let name = model.modelName(modelID, for: agent)
+            if compact {
+                HStack(spacing: 4) {
+                    Image(agent.icon).font(.system(size: 11)).accessibilityLabel(name)
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                }
+                .contentShape(Rectangle())
+            } else {
+                Label(name, image: agent.icon)
+            }
+        }
+        if compact {
+            menu.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                .foregroundStyle(.secondary)
+                .fixedSize()
+                .help("Agent and model for new tasks: \(model.modelName(modelID, for: agent))")
+        } else {
+            menu
+        }
+    }
+
+    private func select(_ kind: AgentKind, _ id: String) {
+        if let task {
+            if kind != task.agent { model.setAgent(taskID: task.id, to: kind) }
+            model.setModel(taskID: task.id, to: id.isEmpty ? nil : id)
+        } else {
+            var updated = project
+            updated.defaultAgent = kind
+            updated.defaultModel = id
+            model.updateProject(updated)
+        }
     }
 }
 
