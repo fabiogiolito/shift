@@ -137,6 +137,10 @@ struct ResponsePanel: View {
                     get: { restartsAutomatically }, set: { model.setRestartsAfterLimit(taskID: task.id, $0) }))
                     .toggleStyle(.switch)
                     .controlSize(.small)
+                // Another agent isn't held by this one's limit: the task goes on there now.
+                ForEach(AgentKind.allCases.filter { $0 != task.agent && model.installedAgents[$0] != nil }) { other in
+                    Button("Continue with \(other.displayName)") { model.setAgent(taskID: task.id, to: other) }.buttonStyle(.glass)
+                }
                 if !model.waitsForLimit(task.id) && !(restartsAutomatically && model.limitResetsAt(taskID: task.id) != nil) {
                     Button("Continue Task") { model.resume(taskID: task.id) }.buttonStyle(.glassProminent)
                 }
