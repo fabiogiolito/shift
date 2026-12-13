@@ -342,7 +342,10 @@ struct TaskListView: View {
         PromptField(placeholder: "New task or ‘/’ for commands", submitTitle: "Start", isNewTaskField: true,
                     draftKey: "project \(project.id)", commands: [.plan, .schedule],
                     onNewSchedule: model.machineName(of: project.id) == nil ? { model.scheduleDraft = model.newSchedule(projectID: project.id) } : nil,
-                    accessory: AnyView(BaseBranchMenu(project: project))) { text, attachments in
+                    accessory: AnyView(HStack(spacing: 12) {
+                        AgentModelMenu(project: project, task: nil, compact: true)
+                        BaseBranchMenu(project: project)
+                    })) { text, attachments in
             // `/schedule` alone opens the schedule form; with words, the chat drafts it, asking what it needs to know.
             if let words = AppModel.command("schedule", text) {
                 model.sendChat(projectID: project.id, text: text)
