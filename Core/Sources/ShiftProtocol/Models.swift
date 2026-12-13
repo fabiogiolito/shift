@@ -8,14 +8,14 @@ public enum AgentKind: String, Codable, CodingKeyRepresentable, CaseIterable, Se
         switch self {
         case .claudeCode: "Claude Code"
         case .codex: "Codex"
-        case .gemini: "Gemini CLI"
+        case .gemini: "Antigravity"
         }
     }
     public var executableName: String {
         switch self {
         case .claudeCode: "claude"
         case .codex: "codex"
-        case .gemini: "gemini"
+        case .gemini: "agy"
         }
     }
 
@@ -596,10 +596,11 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
     /// Blocked because the agent's subscription limit was reached ("You've hit your 5-hour limit…"): paused until it resets.
     public var isUsageLimited: Bool { status == .blocked && blockedReason.map(Self.isUsageLimit) == true }
 
-    /// The agent's wording for a reached subscription limit. Gemini CLI: "You have exhausted your daily quota on this model."
+    /// The agent's wording for a reached subscription limit. Antigravity: "You've reached your quota limit. Resets …",
+    /// "Your AI credits balance is too low to continue."
     // ponytail: matched on the agent's wording; an agent-written reason with these words also counts.
     public static func isUsageLimit(_ text: String) -> Bool {
-        text.range(of: "usage limit|hit your [^.\n]{0,20}limit|limit reached|exhausted your [^.\n]{0,10}quota", options: [.regularExpression, .caseInsensitive]) != nil
+        text.range(of: "usage limit|(hit|reached) your [^.\n]{0,20}limit|limit reached|exhausted your [^.\n]{0,10}quota|credits balance is too low", options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     /// The reset in the agent's own message, "… resets 2:30pm (Europe/Lisbon)": the first such time after `after`.

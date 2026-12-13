@@ -1,10 +1,12 @@
 import XCTest
 @testable import ShiftCore
 
-/// `gemini --acp` lines as Gemini CLI 0.73 writes them (its acpSession.ts), cut down to the fields that matter.
+/// `agy acp` lines. `initialized` and `signedOut` are agy 1.5.30's, recorded signed out (cut down); the session's
+/// updates follow the ACP schema, as Gemini CLI's did, until they can be recorded signed in.
 final class GeminiTests: XCTestCase {
     private let session = "1d32c7c4-7cf8-49ad-8e50-2651fd8e1a9a"
-    private var initialized: String { #"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"promptCapabilities":{"image":true}}}}"# }
+    private var initialized: String { #"{"jsonrpc":"2.0","result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"load_session":true,"promptCapabilities":{"image":true,"audio":true,"embeddedContext":true},"sessionCapabilities":{"resume":{},"close":{},"load":{},"list":{},"additionalDirectories":{},"fork":{}},"_meta":{"antigravity":{"tier":true,"systemPrompt":{"append":true},"autoReview":true,"turnUsage":true}}},"agentInfo":{"name":"Antigravity ACP Server","version":"1.5.30"},"authMethods":[{"id":"oauth-personal","name":"Continue with Google","description":"Log in with your Google account"}]},"id":1}"# }
+    private var signedOut: String { #"{"jsonrpc":"2.0","error":{"code":-32000,"message":"Authentication required"},"id":2}"# }
     private var created: String { #"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"\#(session)","modes":{"currentModeId":"yolo"}}}"# }
     private func update(_ body: String) -> String {
         #"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"\#(session)","update":\#(body)}}"#
@@ -57,13 +59,42 @@ final class GeminiTests: XCTestCase {
         XCTAssertEqual(OutcomeProtocol.described(in: state.finalMessage ?? "").title, "Greeting")
     }
 
-    func testResumeLoadsTheSessionAndSkipsItsReplay() {
-        let replay = chunk("An old answer.")
-        let loaded = #"{"jsonrpc":"2.0","id":2,"result":{"modes":{"currentModeId":"default"}}}"#
-        let (state, _, written) = turn([initialized, replay, loaded, chunk("New."), finished], resume: "abc")
-        XCTAssertEqual(written[0], [#"{"id":2,"jsonrpc":"2.0","method":"session/load","params":{"cwd":"/w","mcpServers":[],"sessionId":"abc"}}"# + "\n"])
+    func testResumeContinuesTheSession() {
+        let resumed = #"{"jsonrpc":"2.0","id":2,"result":{"modes":{"currentModeId":"default"}}}"#
+        let (state, _, written) = turn([initialized, resumed, chunk("New."), finished], resume: "abc")
+        XCTAssertEqual(written[0], [#"{"id":2,"jsonrpc":"2.0","method":"session/resume","params":{"cwd":"/w","mcpServers":[],"sessionId":"abc"}}"# + "\n"])
+        XCTAssertTrue(written[1].first?.contains(#""sessionId":"abc""#) == true)
         XCTAssertEqual(state.sessionID, "abc")
         XCTAssertEqual(state.finalMessage, "New.")
+    }
+
+    /// A task's Gemini CLI session, unknown to agy, starts over as a new one.
+    func testAnUnknownSessionStartsOver() {
+        let unknown = #"{"jsonrpc":"2.0","error":{"code":-32002,"message":"Session not found: abc"},"id":2}"#
+        let (state, _, written) = turn([initialized, unknown, created, chunk("Fresh."), finished], resume: "abc")
+        XCTAssertEqual(written[1], [#"{"id":2,"jsonrpc":"2.0","method":"session/new","params":{"cwd":"/w","mcpServers":[]}}"# + "\n"])
+        XCTAssertFalse(state.cliFailed)
+        XCTAssertEqual(state.sessionID, session)
+        XCTAssertEqual(state.finalMessage, "Fresh.")
+    }
+
+    /// Auto sets the session's mode, then its model, before the prompt; without Auto on the account, accept-edits.
+    func testModeAndModelBeforeThePrompt() {
+        var state = TurnState()
+        func step(_ line: String) -> String {
+            _ = GeminiStream.parse(line, &state, prompt: "p", resume: nil, cwd: "/w", manual: false, mode: "auto", model: "gemini-4-neon-high")
+            defer { state.outgoing = [] }
+            return state.outgoing.first ?? ""
+        }
+        _ = step(initialized)
+        XCTAssertEqual(step(created), #"{"id":4,"jsonrpc":"2.0","method":"session/set_mode","params":{"modeId":"auto","sessionId":"\#(session)"}}"# + "\n")
+        XCTAssertEqual(step(#"{"jsonrpc":"2.0","error":{"code":-32602,"message":"unknown mode"},"id":4}"#),
+                       #"{"id":6,"jsonrpc":"2.0","method":"session/set_mode","params":{"modeId":"accept-edits","sessionId":"\#(session)"}}"# + "\n")
+        XCTAssertEqual(step(#"{"jsonrpc":"2.0","result":{},"id":6}"#),
+                       #"{"id":5,"jsonrpc":"2.0","method":"session/set_model","params":{"modelId":"gemini-4-neon-high","sessionId":"\#(session)"}}"# + "\n")
+        XCTAssertTrue(step(#"{"jsonrpc":"2.0","error":{"code":-32602,"message":"unknown model"},"id":5}"#).contains("session/prompt"))
+        XCTAssertNil(state.error)
+        XCTAssertEqual(state.turnID, "3")
     }
 
     func testDeniesPermissionsOutsideManual() {
@@ -73,49 +104,56 @@ final class GeminiTests: XCTestCase {
     }
 
     func testFailures() {
-        let signedOut = #"{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"Gemini API key is missing or not configured."}}"#
         let (state, _, _) = turn([initialized, signedOut])
         XCTAssertTrue(state.cliFailed && state.closeInput)
         XCTAssertTrue(OutcomeProtocol.isSignedOut(state.error ?? ""))
+        // `agy models` and `agy login --status`, signed out.
+        XCTAssertTrue(OutcomeProtocol.isSignedOut("Error: not signed in; run 'antigravity login' to sign in"))
 
         let nested = #"{"jsonrpc":"2.0","id":3,"error":{"code":400,"message":"{\"error\":{\"message\":\"{\\n  \\\"error\\\": {\\n    \\\"code\\\": 400,\\n    \\\"message\\\": \\\"API key not valid. Please pass a valid API key.\\\"\\n  }\\n}\\n\",\"code\":400}}"}}"#
         let (failed, _, _) = turn([initialized, created, nested])
         XCTAssertEqual(failed.error, "API key not valid. Please pass a valid API key.")
         XCTAssertEqual(OutcomeProtocol.parse(finalMessage: nil, exitCode: 0, error: failed.error, cliFailed: failed.cliFailed),
                        .blocked(reason: "API key not valid. Please pass a valid API key."))
-        XCTAssertTrue(TaskItem.isUsageLimit("You have exhausted your daily quota on this model."))
+        // agy's own wording, from its binary.
+        XCTAssertTrue(TaskItem.isUsageLimit("You've reached your quota limit. Resets in 3h"))
+        XCTAssertTrue(TaskItem.isUsageLimit("Your AI credits balance is too low to continue."))
     }
 
     func testArguments() {
-        func arguments(_ permissions: AgentPermissions, model: String? = nil) -> [String] {
-            GeminiAdapter.arguments(for: AgentRequest(prompt: "p", worktree: URL(fileURLWithPath: "/w"), permissions: permissions, model: model))
+        func arguments(_ permissions: AgentPermissions) -> [String] {
+            GeminiAdapter.arguments(for: AgentRequest(prompt: "p", worktree: URL(fileURLWithPath: "/w"), permissions: permissions))
         }
-        XCTAssertEqual(arguments(.bypass), ["--acp", "--skip-trust", "--approval-mode", "yolo"])
-        XCTAssertEqual(arguments(.auto), ["--acp", "--skip-trust", "--approval-mode", "auto_edit"])
-        XCTAssertEqual(arguments(.manual, model: "gemini-3.8-flash"), ["--acp", "--skip-trust", "--approval-mode", "default", "--model", "gemini-3.8-flash"])
+        XCTAssertEqual(arguments(.bypass), ["acp", "--dangerously-skip-permissions"])
+        XCTAssertEqual(arguments(.auto), ["acp"])
+        XCTAssertEqual(arguments(.manual), ["acp"])
+        XCTAssertEqual(GeminiAdapter.mode(.auto), "auto")
+        XCTAssertNil(GeminiAdapter.mode(.manual))
     }
 
-    /// `gemini models --output-format json`, signed in with access to preview models.
+    /// `agy models`, laid out as Antigravity's docs show it.
     func testModelsFromTheList() {
-        let list = Data(#"""
-        Warning: something Node printed
-        [{"modelId":"auto","id":"auto","name":"Auto","displayName":"Auto","description":"Let Gemini CLI decide"},
-         {"modelId":"gemini-3.1-pro-preview-customtools","id":"gemini-3.1-pro-preview-customtools","name":"gemini-3.1-pro-preview","displayName":"gemini-3.1-pro-preview"},
-         {"modelId":"gemini-3.8-flash","id":"gemini-3.8-flash","name":"gemini-3.8-flash","displayName":"gemini-3.8-flash"}]
-        """#.utf8)
+        let list = """
+        Fetching available models...
+        gemini-4-neon-xhigh           Gemini 4 Neon (XHigh)
+        gemini-pro-orchestrator       Orchestrator (Carbon)
+        gemini-3.8-flash-high         Gemini 3.8 Flash (High)
+        """
         XCTAssertEqual(GeminiAdapter.models(fromList: list), [
-            AgentModel(id: "auto", name: "Auto"),
-            AgentModel(id: "gemini-3.1-pro-preview-customtools", name: "Gemini 3.1 Pro Preview"),
-            AgentModel(id: "gemini-3.8-flash", name: "Gemini 3.8 Flash"),
+            AgentModel(id: "gemini-4-neon-xhigh", name: "Gemini 4 Neon (XHigh)"),
+            AgentModel(id: "gemini-pro-orchestrator", name: "Orchestrator (Carbon)"),
+            AgentModel(id: "gemini-3.8-flash-high", name: "Gemini 3.8 Flash (High)"),
         ])
-        XCTAssertEqual(GeminiAdapter.models(fromList: Data("not json".utf8)), [])
+        // agy 1.5.30, signed out.
+        XCTAssertEqual(GeminiAdapter.models(fromList: "Fetching available models...\nError: Please sign in to view available models. Launch the CLI without arguments to sign in.\n"), [])
     }
 
     // MARK: Transcript
 
     func testLogReadsAsAConversation() {
         let replay = update(#"{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Replayed."}}"#)
-        let log = [RunMarker.line(agent: .gemini, promptIDs: []).trimmingCharacters(in: .newlines), initialized, replay, created,
+        let mode = #"{"jsonrpc":"2.0","result":{},"id":4}"#
+        let log = [RunMarker.line(agent: .gemini, promptIDs: []).trimmingCharacters(in: .newlines), initialized, replay, created, mode,
                    chunk("Looking."), shell, shellDone, edit, editDone, permission, chunk("All "), chunk("done.\\nSHIFT_STATUS: completed"), finished]
         var parser = TranscriptParser(agent: .gemini)
         _ = parser.feed(Data((log.joined(separator: "\n") + "\n").utf8))

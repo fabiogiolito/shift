@@ -9,7 +9,7 @@ package enum Transcript {
         let lines = log.replacingOccurrences(of: "}{\"", with: "}\n{\"").components(separatedBy: .newlines)
         var out: [String] = []
         var lastText: String?
-        // Gemini CLI's messages come in pieces, whole once a tool call or the turn's end comes.
+        // Antigravity's messages come in pieces, whole once a tool call or the turn's end comes.
         var gemini = TurnState()
         for line in lines where !line.trimmingCharacters(in: .whitespaces).isEmpty {
             guard let event = jsonObject(line) else {
@@ -237,7 +237,7 @@ public struct TranscriptParser: Sendable {
     /// run's own first message, which come before theirs.
     private var waiting: [[String: Any]] = []
     private var owedEchoes = 0
-    /// Gemini CLI: the prompt was sent. Before, a loaded session replays its history, which earlier turns showed.
+    /// Antigravity: the prompt's session is ready. Before, a loaded session replays its history, which earlier turns showed.
     private var geminiLive = false
 
     public init(agent: AgentKind) { self.agent = agent }
@@ -517,15 +517,18 @@ public struct TranscriptParser: Sendable {
 }
 
 extension TranscriptParser {
-    // MARK: Gemini CLI
+    // MARK: Antigravity CLI
 
     private mutating func gemini(_ message: [String: Any], _ range: Range<UInt64>) {
         let params = message["params"] as? [String: Any] ?? [:]
         guard let method = message["method"] as? String else {
-            // A response to Shift: the session is ready (2), or the prompt is over.
+            // A response to Shift: the session is ready (2), or the prompt is over. Not the session's mode and model
+            // (4–6), nor a resumed session agy didn't know, which starts over as a new one.
+            let id = message["id"] as? Int ?? 0
+            if id >= 4 || id == 2 && (message["error"] as? [String: Any])?["code"] as? Int == -32002 { return }
             if let error = message["error"] as? [String: Any] {
                 streaming = nil
-                addError(GeminiStream.readable(error["message"] as? String) ?? "Gemini CLI refused the request.")
+                addError(GeminiStream.readable(error["message"] as? String) ?? "Antigravity refused the request.")
             }
             if message["id"] as? Int == 2, message["error"] == nil {
                 geminiLive = true
@@ -625,7 +628,7 @@ extension Transcript {
         return ""
     }
 
-    /// A Gemini CLI tool call's result: its text, or for an edit, the file's new contents.
+    /// An Antigravity tool call's result: its text, or for an edit, the file's new contents.
     fileprivate static func geminiOutput(_ update: [String: Any]) -> String {
         (update["content"] as? [[String: Any]] ?? []).compactMap {
             ($0["content"] as? [String: Any])?["text"] as? String ?? $0["newText"] as? String
