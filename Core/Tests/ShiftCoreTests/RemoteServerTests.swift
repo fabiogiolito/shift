@@ -54,7 +54,7 @@ final class WireTests: XCTestCase {
             .reply(id: 4, result: .url(nil), error: nil), .reply(id: 5, result: .taskID(4), error: nil),
             .log(.task(1), offset: 9, data: Data([0, 255])), .log(.chat(id), offset: 0, data: Data()),
             .reply(id: 7, result: .images(before: nil, after: Data([1, 2])), error: nil),
-            .agentModels([.claudeCode: [AgentModel(id: "opus", name: "Opus")], .codex: []]),
+            .models([.claudeCode: [AgentModel(id: "opus", name: "Opus")], .codex: []]),
         ]
         server.forEach { roundTrip($0) }
         let commands: [RemoteCommand] = [
@@ -380,6 +380,12 @@ final class RemoteServerTests: XCTestCase {
         XCTAssertEqual(model.task(id)?.title, "Build it")
         await waitUntil("the agent to finish") { self.model.task(id)?.status != .working }
 
+        // The phone's model picker: a model of its own, or the agent's default over the project's.
+        let picked = await server.perform(.createTask(projectID: project.id, prompt: "On Haiku", attachments: [], agent: .claudeCode, model: "haiku"))
+        guard case .taskID(let pickedID?)? = picked.0 else { return XCTFail("\(picked)") }
+        XCTAssertEqual(model.task(pickedID)?.model, "haiku")
+        await waitUntil("the agent to finish") { self.model.task(pickedID)?.status != .working }
+
         _ = await server.perform(.rename(taskID: id, title: "Renamed"))
         XCTAssertEqual(model.task(id)?.title, "Renamed")
 
@@ -440,7 +446,7 @@ final class RemoteServerTests: XCTestCase {
         XCTAssertNil(model.task(id)?.model)
         XCTAssertEqual(model.task(id)?.permissions, .auto)
         XCTAssertEqual(model.task(id)?.staysPausedAfterLimit, true)
-        XCTAssertEqual(Set(RemoteServer.snapshot(of: model).agentModels?.keys.map { $0 } ?? []), Set(model.installedAgents.keys))
+        XCTAssertEqual(Set(RemoteServer.snapshot(of: model).models?.keys.map { $0 } ?? []), Set(model.installedAgents.keys))
     }
 
     func testOnlyTheTasksChangedImagesAreSent() async throws {

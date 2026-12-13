@@ -9,7 +9,7 @@ extension AgentKind {
 }
 
 /// One menu for the agent, its model and the permissions: a submenu per agent with its models, as on the Mac.
-/// Picking another agent's model switches agent. nil `agentModels` (a Mac too old to say) shows nothing.
+/// Picking another agent's model switches agent. nil models (a Mac too old to say) shows nothing.
 struct AgentMenu: View {
     @Environment(RemoteModel.self) private var model
     let projectID: UUID

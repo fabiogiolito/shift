@@ -1,11 +1,12 @@
 #!/bin/sh
-# Releases the Mac app (GitHub release + appcast.xml), the iPhone app (TestFlight), or both, with one version and
-# build number. See docs/RELEASING.md.
-# Usage: scripts/release.sh [--mac | --ios] [version] [release-notes.md|.html] [--publish]
-#   (neither) both apps.
+# Releases the Mac app (GitHub release + appcast.xml), the iPhone app (TestFlight), or both, with one build number.
+# Each app has its own version (project.yml: the Mac's is the project's, the iPhone's is in its target).
+# See docs/RELEASING.md.
+# Usage: scripts/release.sh [--mac | --ios] [version] [release-notes.md|.html] [--ios-version <version>] [--publish]
+#   (neither) both apps. The version is the Mac's; the iPhone keeps its own unless --ios-version gives one.
 #   --mac     only the Mac app: no iPhone archive, nothing goes to TestFlight.
-#   --ios     only the iPhone app: no Mac build, tag, GitHub release or appcast item. Keeps the current version
-#             unless one is given; the build number goes up as always.
+#   --ios     only the iPhone app: no Mac build, tag, GitHub release or appcast item. The version is the iPhone's:
+#             it keeps its current one unless one is given. The build number goes up as always.
 # Without a version, the Mac app gets the patch number after the last release tag (0.1.1 -> 0.1.2).
 # Without notes, scripts/release-notes.sh writes the Mac notes from the commits since the last release.
 # Without --publish nothing touches the network (except notarization, and Xcode fetching signing profiles for the
@@ -31,9 +32,11 @@ if [ -n "$ASC_KEY_ID" ]; then
   ASC_AUTH="-authenticationKeyPath $ASC_KEY_PATH -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER_ID"
 fi
 
-PUBLISH=0 VERSION= NOTES= MAC= IOS=
+PUBLISH=0 VERSION= NOTES= MAC= IOS= IOS_VERSION= NEXT=
 for a do
+  if [ -n "$NEXT" ]; then IOS_VERSION=$a NEXT=; continue; fi
   case $a in
+    --ios-version) NEXT=1 ;;
     --publish) PUBLISH=1 ;;
     --mac) MAC=1 ;;
     --ios) IOS=1 ;;
@@ -41,8 +44,15 @@ for a do
     *) if [ -z "$VERSION" ]; then VERSION=$a; else NOTES=$a; fi ;;
   esac
 done
+[ -z "$NEXT" ] || die "--ios-version needs a version"
 # Neither flag: both apps.
 [ -n "$MAC$IOS" ] || MAC=1 IOS=1
+# Alone, the iPhone app takes the version given as its own.
+if [ -z "$MAC" ]; then
+  [ -z "$IOS_VERSION" ] || [ -z "$VERSION" ] || die "give the iPhone's version once"
+  IOS_VERSION=${IOS_VERSION:-$VERSION} VERSION=
+fi
+[ -n "$IOS" ] || [ -z "$IOS_VERSION" ] || die "--ios-version with --mac"
 
 if [ -n "$MAC" ]; then
   # Sign and notarize whenever this Mac can, so a release is never unsigned by accident.
@@ -65,8 +75,10 @@ if [ -z "$VERSION" ] && [ -n "$MAC" ]; then
   LAST=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null) || die "no release tag yet; give a version"
   VERSION=$(echo "${LAST#v}" | awk -F. '{ printf "%d.%d.%d", $1, $2, $3 + 1 }')
 fi
-# The iPhone app alone keeps the version the Mac app last shipped as.
-[ -n "$VERSION" ] || VERSION=$(sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml)
+# Each version by its indentation: the Mac's is the project's (4 spaces), the iPhone's its target's (8).
+MAC_LINE='    MARKETING_VERSION: ' IOS_LINE='        MARKETING_VERSION: '
+[ -n "$IOS_VERSION" ] || IOS_VERSION=$(sed -n "s/^$IOS_LINE\"\(.*\)\"/\1/p" project.yml)
+[ -z "$IOS" ] || [ -n "$IOS_VERSION" ] || die "no iPhone MARKETING_VERSION in project.yml"
 if [ -n "$MAC" ]; then
   if [ -z "$NOTES" ]; then
     mkdir -p dist
@@ -80,8 +92,9 @@ fi
 
 # Sparkle and TestFlight both compare the build number, so every release of either app gets the next one.
 BUILD=$(( $(sed -n 's/.*CURRENT_PROJECT_VERSION: "\([0-9]*\)"/\1/p' project.yml) + 1 ))
-sed -i '' -e "s/MARKETING_VERSION: \".*\"/MARKETING_VERSION: \"$VERSION\"/" \
-  -e "s/CURRENT_PROJECT_VERSION: \".*\"/CURRENT_PROJECT_VERSION: \"$BUILD\"/" project.yml
+sed -i '' -e "s/CURRENT_PROJECT_VERSION: \".*\"/CURRENT_PROJECT_VERSION: \"$BUILD\"/" \
+  -e "s/^\($IOS_LINE\)\".*\"/\1\"$IOS_VERSION\"/" project.yml
+[ -z "$MAC" ] || sed -i '' "s/^\($MAC_LINE\)\".*\"/\1\"$VERSION\"/" project.yml
 trap '[ -n "$DONE" ] || git checkout -q project.yml' EXIT
 
 if [ -n "$MAC" ]; then
@@ -141,9 +154,10 @@ if [ -n "$MAC" ]; then
   ZIP=dist/Shift-$VERSION.zip
   rm -f "$ZIP"
   ditto -c -k --keepParent dist/Shift.app "$ZIP"
-  git commit -qm "Release $VERSION" project.yml
+  if [ -n "$IOS" ]; then git commit -qm "Release $VERSION, iOS $IOS_VERSION ($BUILD)" project.yml
+  else git commit -qm "Release $VERSION" project.yml; fi
 else
-  git commit -qm "Release iOS $VERSION ($BUILD)" project.yml
+  git commit -qm "Release iOS $IOS_VERSION ($BUILD)" project.yml
 fi
 DONE=1
 
@@ -196,7 +210,7 @@ xcodebuild -exportArchive -archivePath dist/ShiftMobile.xcarchive -exportOptions
 fi
 
 [ -z "$MAC" ] || echo "Built $ZIP (build $BUILD, signed ${DEVELOPER_ID:-ad-hoc}${NOTARY_AUTH:+, notarized}); appcast.xml updated."
-[ -z "$IOS" ] || echo "Archived dist/ShiftMobile.xcarchive ($VERSION, build $BUILD) for TestFlight."
+[ -z "$IOS" ] || echo "Archived dist/ShiftMobile.xcarchive ($IOS_VERSION, build $BUILD) for TestFlight."
 if [ "$PUBLISH" = 1 ]; then
   echo "$CMDS" | sh -ex
 else

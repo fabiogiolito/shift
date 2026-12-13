@@ -208,8 +208,8 @@ public enum ServerMessage: Codable, Equatable, Sendable {
     /// All of them, whenever any changes. An older phone skips these.
     case plans([Plan])
     case planActivity([UUID: String])
-    /// All of them, whenever any changes. An older phone skips it.
-    case agentModels([AgentKind: [AgentModel]])
+    /// Whenever they change. An older phone skips it.
+    case models([AgentKind: [AgentModel]])
     /// One reply per `.command`: a result, or why there is none.
     case reply(id: Int, result: RemoteResult?, error: String?)
     /// Bytes of a subscribed log, from `offset`.
@@ -239,8 +239,8 @@ public struct RemoteSnapshot: Codable, Equatable, Sendable {
     public var plans: [Plan]?
     /// What the agent is doing in each plan it's writing. No entry: not writing it.
     public var planActivity: [UUID: String]?
-    /// The agents installed on the Mac, with the models each can run. Nil: an older Mac.
-    public var agentModels: [AgentKind: [AgentModel]]?
+    /// What a task can run on, per installed agent. Nil: an older Mac.
+    public var models: [AgentKind: [AgentModel]]?
 
     public init() {}
 
@@ -273,7 +273,7 @@ public struct RemoteSnapshot: Codable, Equatable, Sendable {
         if pushStates != old.pushStates { messages.append(.pushStates(pushStates ?? [:])) }
         if plans != old.plans { messages.append(.plans(plans ?? [])) }
         if planActivity != old.planActivity { messages.append(.planActivity(planActivity ?? [:])) }
-        if agentModels != old.agentModels { messages.append(.agentModels(agentModels ?? [:])) }
+        if models != old.models { messages.append(.models(models ?? [:])) }
         return messages
     }
 
@@ -299,7 +299,7 @@ public struct RemoteSnapshot: Codable, Equatable, Sendable {
         case .pushStates(let states): pushStates = states
         case .plans(let plans): self.plans = plans
         case .planActivity(let activity): planActivity = activity
-        case .agentModels(let models): agentModels = models
+        case .models(let models): self.models = models
         case .hello, .reply, .log: break
         }
     }

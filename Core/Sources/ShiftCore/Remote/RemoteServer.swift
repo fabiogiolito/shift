@@ -185,7 +185,7 @@ public final class RemoteServer {
         snapshot.pushStates = model.pushStates
         snapshot.plans = model.plans
         snapshot.planActivity = model.planActivity
-        snapshot.agentModels = Dictionary(uniqueKeysWithValues: model.installedAgents.keys.map { ($0, model.models[$0] ?? []) })
+        snapshot.models = model.models.filter { model.installedAgents[$0.key] != nil }
         return snapshot
     }
 

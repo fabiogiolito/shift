@@ -71,6 +71,8 @@ final class RemoteModel {
             merged.pushStates = (merged.pushStates ?? [:]).merging(state.pushStates ?? [:]) { $1 }
             merged.plans = (merged.plans ?? []) + (state.plans ?? [])
             merged.planActivity = (merged.planActivity ?? [:]).merging(state.planActivity ?? [:]) { $1 }
+            // ponytail: one list per agent for every Mac; per Mac if they ever offer different models.
+            if let models = state.models { merged.models = (merged.models ?? [:]).merging(models) { $1 } }
         }
         return merged
     }
@@ -321,7 +323,7 @@ final class RemoteModel {
 
     /// The agents installed on the project's Mac, with their models. nil: a Mac too old to say, which can't change them.
     func agentModels(projectID: UUID) -> [AgentKind: [AgentModel]]? {
-        isDemo ? nil : client(projectID: projectID)?.state.agentModels
+        isDemo ? state.models : client(projectID: projectID)?.state.models
     }
 
     /// Its agents' usage, as the project's Mac reads it.

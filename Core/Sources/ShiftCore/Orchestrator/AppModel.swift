@@ -693,14 +693,14 @@ public final class AppModel {
                                                           model: model, permissions: permissions) }) {
             return nil
         }
-        return createTask(projectID: projectID, prompt: prompt, attachments: attachments, agent: agent, baseBranch: baseBranch, schedule: nil,
-                          model: model, permissions: permissions)
+        return createTask(projectID: projectID, prompt: prompt, attachments: attachments, agent: agent, baseBranch: baseBranch,
+                          model: model, permissions: permissions, schedule: nil)
     }
 
     /// `schedule`: a run of it, with its base, agent, model and permissions instead of the project's.
     func createTask(projectID: Project.ID, prompt: String, attachments: [String] = [], agent: AgentKind? = nil,
-                    baseBranch: String? = nil, schedule: Schedule?, createdBy: TaskItem.ID? = nil, model: String? = nil,
-                    permissions: AgentPermissions? = nil) -> TaskItem.ID? {
+                    baseBranch: String? = nil, model: String? = nil, permissions: AgentPermissions? = nil, schedule: Schedule?,
+                    createdBy: TaskItem.ID? = nil) -> TaskItem.ID? {
         let prompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard services != nil, let project = project(projectID), !prompt.isEmpty || !attachments.isEmpty else { return nil }
         let first = Prompt(text: prompt, attachments: attachments)

@@ -226,6 +226,10 @@ struct TaskListView: View {
             Text("Conflicting files:\n\(pullConflicts.joined(separator: "\n"))\n\nNothing was changed. A new task's agent can merge the remote's \(project?.baseBranch ?? "") and resolve it, then you merge that task.")
         }
         .navigationDestination(isPresented: $isCreating) { NewTaskView(projectID: projectID) }
+        #if DEBUG
+        // SHIFT_OPEN `…,new`: the new task screen, for screenshots.
+        .onAppear { if ProcessInfo.processInfo.environment["SHIFT_OPEN"]?.split(separator: ",").contains("new") == true { isCreating = true } }
+        #endif
     }
 
     private func searchMac() async {
@@ -472,7 +476,7 @@ private struct NewTaskView: View {
             Color.clear
                 .safeAreaBar(edge: .bottom) {
                     PromptBar(placeholder: "What should it do?", focusesOnAppear: true, commands: [.plan, .schedule],
-                              accessory: AnyView(HStack(spacing: 0) { branchMenu; agentMenu }), projectID: projectID) { text, attachments in
+                              accessory: AnyView(HStack(spacing: 0) { agentMenu; branchMenu }), projectID: projectID) { text, attachments in
                         // As on the Mac: a plan to review before any task, drafted from the idea; blank without one.
                         if let idea = Prompt.command("plan", text) {
                             planID = await model.createPlan(projectID: projectID, idea: idea, attachments: attachments)
@@ -2299,18 +2303,19 @@ private struct HideSearchOnAppear: UIViewRepresentable {
             field = bar.searchTextField
             place()
             list.alwaysBounceVertical = true
-            // The insets grow once the search field joins the navigation bar, so from what they are a moment later.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            // From the insets as they are when it's set: they grow once the search field joins the navigation bar,
+            // and shrink once it's hidden, where that folds the large title too (an iPad's column). There, an offset
+            // kept from before would leave the first row under the title.
+            let hide = {
                 let hidden = -list.adjustedContentInset.top + bar.frame.height
-                list.setContentOffset(CGPoint(x: 0, y: hidden), animated: false)
+                if !list.isTracking, list.contentOffset.y != hidden { list.setContentOffset(CGPoint(x: 0, y: hidden), animated: false) }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+                hide()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: hide)
                 // The tasks arriving from the Mac reload the list, which goes back to the top: hide it again,
                 // until the list is touched or a few seconds have passed.
-                self?.observation = list.observe(\.contentSize) { list, _ in
-                    DispatchQueue.main.async {
-                        guard !list.isTracking, list.contentOffset.y < hidden else { return }
-                        list.setContentOffset(CGPoint(x: 0, y: hidden), animated: false)
-                    }
-                }
+                self?.observation = list.observe(\.contentSize) { _, _ in DispatchQueue.main.async(execute: hide) }
                 list.panGestureRecognizer.addTarget(self as Any, action: #selector(Probe.stop))
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self?.stop() }
             }
