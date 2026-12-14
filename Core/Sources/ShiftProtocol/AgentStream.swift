@@ -15,7 +15,7 @@ package enum OutcomeProtocol {
     /// The agent's login expired or it was signed out ("Failed to authenticate", "Not logged in · Please run /login").
     // ponytail: matched on the agents' wording.
     package static func isSignedOut(_ error: String) -> Bool {
-        error.range(of: "failed to authenticate|run /login|not logged in|auth login|codex login|oauth token (has )?expired|invalid api key|api key not valid|api key is missing",
+        error.range(of: "failed to authenticate|run /login|not logged in|auth login|codex login|oauth token (has )?expired|invalid api key|api key not valid|api key is missing|authentication required|not signed in",
                     options: [.regularExpression, .caseInsensitive]) != nil
     }
 
@@ -65,7 +65,7 @@ package struct TurnState: Equatable {
     package var unsteered: [String] = []
     package var nextRequestID = 100
 
-    /// Gemini CLI: the message arriving in pieces, whole once a tool call or the end of the turn comes.
+    /// Antigravity: the message arriving in pieces, whole once a tool call or the end of the turn comes.
     package var text = ""
 }
 
@@ -296,46 +296,68 @@ package enum CodexStream {
     }
 }
 
-// MARK: - Gemini CLI
+// MARK: - Antigravity CLI
 
-/// `gemini --acp`: the Agent Client Protocol, JSON-RPC 2.0 over stdin/stdout, one message per line.
+/// `agy acp`: the Agent Client Protocol, JSON-RPC 2.0 over stdin/stdout, one message per line. (Named for Gemini CLI,
+/// which spoke the same protocol before agy replaced it.)
 package enum GeminiStream {
     package static let initialize = jsonLine(["jsonrpc": "2.0", "id": 1, "method": "initialize",
                                               "params": ["protocolVersion": 1, "clientCapabilities": [String: Any]()]])
 
-    /// Drives one turn: initialize (1) → new or loaded session (2) → the prompt (3) → its updates and permission
-    /// requests → the prompt's response, then stdin closes. A loaded session first replays its history as updates,
-    /// before its response: `turnID` is only set once the prompt is sent, and nothing before counts.
-    /// A follow-up can't join a turn in progress (a second prompt cancels the first), so it waits for the next run.
+    /// Drives one turn: initialize (1) → new or resumed session (2) → its mode (4) and model (5), when set → the
+    /// prompt (3) → its updates and permission requests → the prompt's response, then stdin closes. `turnID` is only
+    /// set once the prompt is sent, and nothing before counts.
+    /// A session agy doesn't know (one from Gemini CLI) starts over as a new one. A mode the account doesn't have
+    /// (Auto) falls back to `accept-edits` (6); a model it doesn't have leaves the session on its default.
     package static func parse(_ line: String, _ state: inout TurnState, prompt: String, resume: String?, cwd: String,
-                              manual: Bool = true) -> String? {
+                              manual: Bool = true, mode: String? = nil, model: String? = nil) -> String? {
         guard let message = jsonObject(line) else { return nil }
         let params = message["params"] as? [String: Any] ?? [:]
 
         guard let method = message["method"] as? String else {
             // A response to one of our requests.
-            let id = message["id"] as? Int
-            if let error = message["error"] as? [String: Any] {
+            let id = message["id"] as? Int, error = message["error"] as? [String: Any]
+            func request(_ id: Int, _ method: String, _ params: [String: Any]) {
+                state.outgoing = [jsonLine(["jsonrpc": "2.0", "id": id, "method": method, "params": params])]
+            }
+            /// The next step after `step`: the mode, the model, then the prompt.
+            func advance(after step: Int) {
+                let session = state.sessionID ?? ""
+                if step < 4, let mode {
+                    request(4, "session/set_mode", ["sessionId": session, "modeId": mode])
+                } else if step < 5, let model {
+                    request(5, "session/set_model", ["sessionId": session, "modelId": model])
+                } else {
+                    state.turnID = "3"
+                    request(3, "session/prompt", ["sessionId": session, "prompt": [["type": "text", "text": prompt]]])
+                }
+            }
+            let new: [String: Any] = ["cwd": cwd, "mcpServers": [Any]()]
+            switch id {
+            case 2 where error?["code"] as? Int == -32002 && state.sessionID != nil:
+                state.sessionID = nil
+                request(2, "session/new", new)
+            case 4 where error != nil && mode == "auto":
+                request(6, "session/set_mode", ["sessionId": state.sessionID ?? "", "modeId": "accept-edits"])
+            case 4, 6: advance(after: 4)
+            case 5: advance(after: 5)
+            case _ where error != nil:
                 flush(&state)
                 state.cliFailed = true
-                state.error = readable(error["message"] as? String) ?? "Gemini CLI refused the request."
+                state.error = readable(error?["message"] as? String) ?? "Antigravity refused the request."
                 state.turnID = nil
                 state.closeInput = true
-            } else if id == 1 {
-                var session: [String: Any] = ["cwd": cwd, "mcpServers": [Any]()]
-                session["sessionId"] = resume
-                state.outgoing = [jsonLine(["jsonrpc": "2.0", "id": 2, "method": resume == nil ? "session/new" : "session/load",
-                                            "params": session])]
-            } else if id == 2 {
-                let session = (message["result"] as? [String: Any])?["sessionId"] as? String ?? resume ?? ""
-                state.sessionID = session
-                state.turnID = "3"
-                state.outgoing = [jsonLine(["jsonrpc": "2.0", "id": 3, "method": "session/prompt", "params": [
-                    "sessionId": session, "prompt": [["type": "text", "text": prompt]]]])]
-            } else if id == 3 {
+            case 1:
+                if let resume { request(2, "session/resume", new.merging(["sessionId": resume]) { $1 }) } else { request(2, "session/new", new) }
+            case 2:
+                state.sessionID = (message["result"] as? [String: Any])?["sessionId"] as? String ?? state.sessionID ?? resume ?? ""
+                advance(after: 2)
+            case 3:
                 flush(&state)
                 state.turnID = nil
                 state.closeInput = true
+            default:
+                break
             }
             return nil
         }
@@ -416,7 +438,7 @@ package enum GeminiStream {
         }
     }
 
-    /// Gemini CLI wraps API errors as JSON in a string, sometimes twice; dig out the human message.
+    /// An API error can come as JSON in a string, sometimes twice; dig out the human message.
     package static func readable(_ message: String?) -> String? {
         guard var message else { return nil }
         for _ in 0..<4 {

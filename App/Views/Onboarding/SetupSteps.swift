@@ -131,7 +131,7 @@ extension AgentKind {
 
     /// What to do in Terminal when signing in isn't a single command's own prompts.
     var signInHint: String? {
-        self == .gemini ? "In Terminal, choose Sign in with Google (or enter a Gemini API key), then type /quit." : nil
+        self == .gemini ? "Sign in with your Google account in the browser that opens." : nil
     }
 }
 

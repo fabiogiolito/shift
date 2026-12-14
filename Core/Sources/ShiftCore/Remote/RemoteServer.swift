@@ -400,7 +400,7 @@ private struct CommandFailure: LocalizedError {
 
 extension ServerMessage {
     /// For a peer from before `version` knew something, which fails on a whole message with a value it doesn't know.
-    /// Before Wire 2: archived tasks as merged. Before 4: no Gemini CLI, its tasks, chats, plans and schedules shown as
+    /// Before Wire 2: archived tasks as merged. Before 4: no Gemini (now Antigravity) agent, its tasks, chats, plans and schedules shown as
     /// Claude Code's. nil: nothing to send.
     func forWire(_ version: Int) -> ServerMessage? {
         guard version < Wire.version else { return self }
