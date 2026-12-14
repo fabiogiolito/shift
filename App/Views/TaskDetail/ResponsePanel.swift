@@ -119,10 +119,19 @@ struct ResponsePanel: View {
         TimelineView(.periodic(from: .now, by: 5)) { _ in
             // One row when it fits; otherwise the controls go under the countdown rather than squeezing it and the toggle.
             ViewThatFits(in: .horizontal) {
-                HStack { limitStatus; Spacer(); limitControls }
+                HStack { limitStatus; Spacer(); restartToggle; limitButtons }
                 VStack(alignment: .leading, spacing: 8) {
                     limitStatus
-                    HStack { Spacer(); limitControls }
+                    HStack { Spacer(); restartToggle; limitButtons }
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack { limitStatus; Spacer(); restartToggle }
+                    HStack { Spacer(); limitButtons }
+                }
+                VStack(alignment: .trailing, spacing: 8) {
+                    limitStatus.frame(maxWidth: .infinity, alignment: .leading)
+                    restartToggle
+                    HStack { limitButtons }
                 }
             }
         }
@@ -146,12 +155,15 @@ struct ResponsePanel: View {
         .fixedSize()
     }
 
-    @ViewBuilder private var limitControls: some View {
+    private var restartToggle: some View {
         Toggle("Restart task automatically", isOn: Binding(
             get: { restartsAutomatically }, set: { model.setRestartsAfterLimit(taskID: task.id, $0) }))
             .toggleStyle(.switch)
             .controlSize(.small)
             .fixedSize()
+    }
+
+    @ViewBuilder private var limitButtons: some View {
         // Another agent isn't held by this one's limit: the task goes on there now.
         let others = AgentKind.allCases.filter { $0 != task.agent && model.installedAgents[$0] != nil }
         if !others.isEmpty {
@@ -173,7 +185,7 @@ struct ResponsePanel: View {
             .fixedSize()
         }
         if !model.waitsForLimit(task.id) && !(restartsAutomatically && model.limitResetsAt(taskID: task.id) != nil) {
-            Button("Continue Task") { model.resume(taskID: task.id) }.buttonStyle(.glassProminent)
+            Button("Continue Task") { model.resume(taskID: task.id) }.buttonStyle(.glassProminent).fixedSize()
         }
     }
 

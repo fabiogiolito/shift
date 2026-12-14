@@ -91,6 +91,16 @@ extension AppModel {
                  prompts: ["Handle Stripe's invoice.paid webhook."],
                  description: "Marks invoices as paid when Stripe confirms payment."),
         ]
+        // Paused by a usage limit, resetting in about 40 minutes.
+        let reset = Date().addingTimeInterval(40 * 60)
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "h:mma"
+        let resetTime = format.string(from: reset).lowercased()
+        tasks.append(task(3011, "Dark mode tokens", .blocked,
+                          prompts: ["Add dark mode variants for every colour token."],
+                          description: "Gives every colour token a dark mode value.",
+                          blocked: "You've hit your 5-hour limit · resets \(resetTime) (\(TimeZone.current.identifier))"))
         tasks[4].options = ["Only when there are no results", "Also when filters match nothing"]
         tasks[6].options = ["Copy .env from the main repo in the setup command", "Use a test key from .env.example"]
         tasks[7].options = ["Run pnpm install without --frozen-lockfile in setup", "Update pnpm-lock.yaml as part of this task"]
