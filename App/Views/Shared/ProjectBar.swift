@@ -197,8 +197,9 @@ struct AgentModelMenu: View {
 
     private func select(_ kind: AgentKind, _ id: String) {
         if let task {
-            if kind != task.agent { model.setAgent(taskID: task.id, to: kind) }
-            model.setModel(taskID: task.id, to: id.isEmpty ? nil : id)
+            // Together: a task paused by a usage limit restarts on the new agent straight away.
+            if kind != task.agent { model.setAgent(taskID: task.id, to: kind, model: id) }
+            else { model.setModel(taskID: task.id, to: id.isEmpty ? nil : id) }
         } else {
             var updated = project
             updated.defaultAgent = kind

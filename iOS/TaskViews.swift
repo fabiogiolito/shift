@@ -864,8 +864,8 @@ struct TaskDetailView: View {
                               permissions: task.permissions ?? project.permissions, keepsAgent: task.status == .working,
                               showsName: false) { kind, id in
                         Task {
-                            if kind != task.agent { await model.setAgent(taskID: taskID, to: kind) }
-                            await model.setModel(taskID: taskID, to: id.isEmpty ? nil : id)
+                            if kind != task.agent { await model.setAgent(taskID: taskID, to: kind, model: id) }
+                            else { await model.setModel(taskID: taskID, to: id.isEmpty ? nil : id) }
                         }
                     } onPermissions: { permissions in
                         Task { await model.setPermissions(taskID: taskID, to: permissions) }
@@ -1086,9 +1086,22 @@ private struct LimitReset: View {
                         Button("Continue Task") { Task { await model.resume(taskID: task.id) } }.buttonStyle(.borderedProminent)
                     }
                     // Another agent isn't held by this one's limit: the task goes on there now.
-                    ForEach(AgentKind.allCases.filter { $0 != task.agent && model.agentModels(projectID: task.projectID)?[$0] != nil }) { other in
-                        Button("Continue with \(other.displayName)") { Task { await model.setAgent(taskID: task.id, to: other) } }
-                            .buttonStyle(.bordered)
+                    let agents = model.agentModels(projectID: task.projectID) ?? [:]
+                    let others = AgentKind.allCases.filter { $0 != task.agent && agents[$0] != nil }
+                    if !others.isEmpty {
+                        Menu("Continue with") {
+                            ForEach(others) { other in
+                                Section {
+                                    Button("Default model") { Task { await model.setAgent(taskID: task.id, to: other, model: "") } }
+                                    ForEach(agents[other] ?? []) { option in
+                                        Button(option.name) { Task { await model.setAgent(taskID: task.id, to: other, model: option.id) } }
+                                    }
+                                } header: {
+                                    Label(other.displayName, image: other.icon)
+                                }
+                            }
+                        }
+                        .buttonStyle(.bordered)
                     }
                     if model.usage(projectID: task.projectID)[task.agent]?.windows.isEmpty == false {
                         Button("Usage Limits") { showsUsage = true }.buttonStyle(.bordered)

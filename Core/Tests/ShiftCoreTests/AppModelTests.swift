@@ -2167,10 +2167,11 @@ final class AppModelTests: XCTestCase {
         await waitForStatus(id, .blocked)
         XCTAssertTrue(model.task(id)!.isUsageLimited)
 
-        model.setAgent(taskID: id, to: .codex)
+        model.setAgent(taskID: id, to: .codex, model: "o3")
         await waitForStatus(id, .completed)
         XCTAssertEqual(model.task(id)?.agent, .codex)
         XCTAssertEqual(codex.requests.count, 1)
+        XCTAssertEqual(codex.requests[0].model, "o3", "continues on the model picked with the agent")
         XCTAssertNil(codex.requests[0].sessionID, "a new session on the other agent")
     }
 

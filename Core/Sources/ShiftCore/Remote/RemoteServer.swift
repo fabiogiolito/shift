@@ -347,7 +347,7 @@ public final class RemoteServer {
         case .approvePlan(let id): return .success(.taskID(await model.approvePlan(id)))
         case .addPlanTags(let id, let tags): model.addTags(planID: id, tags)
         case .removePlanTag(let id, let tag): model.removeTag(planID: id, tag)
-        case .setAgent(let id, let agent): model.setAgent(taskID: id, to: agent)
+        case .setAgent(let id, let agent, let modelID): model.setAgent(taskID: id, to: agent, model: modelID)
         case .setModel(let id, let modelID): model.setModel(taskID: id, to: modelID)
         case .setPermissions(let id, let permissions): model.setPermissions(taskID: id, to: permissions)
         case .setRestartsAfterLimit(let id, let restarts): model.setRestartsAfterLimit(taskID: id, restarts)
