@@ -137,8 +137,9 @@ public enum RemoteCommand: Codable, Equatable, Sendable {
     case addPlanTags(planID: UUID, tags: String)
     case removePlanTag(planID: UUID, tag: String)
     /// The agent, model (nil: the agent's own default) and permissions for the task's next prompt, as the Mac's footer.
-    /// A Mac from before these (up to `deleteSchedule`) doesn't know them.
-    case setAgent(taskID: Int, agent: AgentKind)
+    /// A Mac from before these (up to `deleteSchedule`) doesn't know them. `setAgent`'s model: nil is the project's for
+    /// that agent, "" the agent's own default; a Mac from before it ignores it.
+    case setAgent(taskID: Int, agent: AgentKind, model: String? = nil)
     case setModel(taskID: Int, model: String?)
     case setPermissions(taskID: Int, permissions: AgentPermissions)
     /// Whether a task paused by a usage limit restarts by itself when it resets.
@@ -412,7 +413,7 @@ extension RemoteCommand {
              .delete(let id), .archive(let id), .addTags(let id, _), .removeTag(let id, _), .resolveConflict(let id),
              .conflictedFiles(let id), .pushBranch(let id), .pullRequestURL(let id), .loadChanges(let id), .loadDiff(let id),
              .restartServer(let id), .serverLog(let id), .build(let id, _), .buildLog(let id, _), .changeBase(let id, _),
-             .syncBase(let id), .fixSyncConflict(let id), .setAgent(let id, _), .setModel(let id, _), .setPermissions(let id, _),
+             .syncBase(let id), .fixSyncConflict(let id), .setAgent(let id, _, _), .setModel(let id, _), .setPermissions(let id, _),
              .setRestartsAfterLimit(let id, _), .loadMergeDiff(let id), .imageVersions(let id, _):
             .task(id)
         case .runScheduleNow(let id), .setSchedulePaused(let id, _), .saveScheduleDraft(let id), .discardScheduleDraft(let id),
@@ -451,7 +452,7 @@ extension RemoteCommand {
         case .changeBase(let id, let base): .changeBase(taskID: change(id), to: base)
         case .syncBase(let id): .syncBase(taskID: change(id))
         case .fixSyncConflict(let id): .fixSyncConflict(taskID: change(id))
-        case .setAgent(let id, let agent): .setAgent(taskID: change(id), agent: agent)
+        case .setAgent(let id, let agent, let model): .setAgent(taskID: change(id), agent: agent, model: model)
         case .setModel(let id, let model): .setModel(taskID: change(id), model: model)
         case .setPermissions(let id, let permissions): .setPermissions(taskID: change(id), permissions: permissions)
         case .setRestartsAfterLimit(let id, let restarts): .setRestartsAfterLimit(taskID: change(id), restarts: restarts)

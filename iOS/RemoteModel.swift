@@ -336,7 +336,9 @@ final class RemoteModel {
         return agentModels(projectID: projectID)?[agent]?.first { $0.id == id }?.name ?? id
     }
 
-    func setAgent(taskID: Int, to agent: AgentKind) async { await perform(.setAgent(taskID: taskID, agent: agent)) }
+    func setAgent(taskID: Int, to agent: AgentKind, model modelID: String? = nil) async {
+        await perform(.setAgent(taskID: taskID, agent: agent, model: modelID))
+    }
     func setModel(taskID: Int, to model: String?) async { await perform(.setModel(taskID: taskID, model: model)) }
     func setPermissions(taskID: Int, to permissions: AgentPermissions) async {
         await perform(.setPermissions(taskID: taskID, permissions: permissions))
