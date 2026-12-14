@@ -117,50 +117,63 @@ struct ResponsePanel: View {
     private var limitReset: some View {
         // Re-read every few seconds: the reset passing changes the row.
         TimelineView(.periodic(from: .now, by: 5)) { _ in
-            HStack {
-                Label {
-                    if let resetsAt = model.limitResetsAt(taskID: task.id), model.waitsForLimit(task.id) {
-                        HStack(spacing: 4) {
-                            Text(restartsAutomatically ? "Restarts automatically in" : "Limit resets in")
-                            Text(timerInterval: Date.now...max(resetsAt, .now), countsDown: true).font(.body.monospaced())
-                        }
-                    } else {
-                        Text(restartsAutomatically && model.limitResetsAt(taskID: task.id) != nil ? "Limit has reset, restarting…"
-                             : "Continue once the limit has reset")
-                    }
-                } icon: {
-                    Image(systemName: "pause.circle.fill")
-                }
-                .foregroundStyle(.secondary)
-                Spacer()
-                Toggle("Restart task automatically", isOn: Binding(
-                    get: { restartsAutomatically }, set: { model.setRestartsAfterLimit(taskID: task.id, $0) }))
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                // Another agent isn't held by this one's limit: the task goes on there now.
-                let others = AgentKind.allCases.filter { $0 != task.agent && model.installedAgents[$0] != nil }
-                if !others.isEmpty {
-                    Menu("Continue with") {
-                        ForEach(others) { other in
-                            Section {
-                                Button("Default model") { model.setAgent(taskID: task.id, to: other, model: "") }
-                                ForEach(model.models[other] ?? []) { option in
-                                    Button(option.name) { model.setAgent(taskID: task.id, to: other, model: option.id) }
-                                }
-                            } header: {
-                                Label(other.displayName, image: other.icon)
-                            }
-                        }
-                        // An agent updated since may offer new models.
-                        .onAppear { Task { await model.reloadModels() } }
-                    }
-                    .buttonStyle(.glass)
-                    .fixedSize()
-                }
-                if !model.waitsForLimit(task.id) && !(restartsAutomatically && model.limitResetsAt(taskID: task.id) != nil) {
-                    Button("Continue Task") { model.resume(taskID: task.id) }.buttonStyle(.glassProminent)
+            // One row when it fits; otherwise the controls go under the countdown rather than squeezing it and the toggle.
+            ViewThatFits(in: .horizontal) {
+                HStack { limitStatus; Spacer(); limitControls }
+                VStack(alignment: .leading, spacing: 8) {
+                    limitStatus
+                    HStack { Spacer(); limitControls }
                 }
             }
+        }
+    }
+
+    private var limitStatus: some View {
+        Label {
+            if let resetsAt = model.limitResetsAt(taskID: task.id), model.waitsForLimit(task.id) {
+                HStack(spacing: 4) {
+                    Text(restartsAutomatically ? "Restarts automatically in" : "Limit resets in")
+                    Text(timerInterval: Date.now...max(resetsAt, .now), countsDown: true).font(.body.monospaced())
+                }
+            } else {
+                Text(restartsAutomatically && model.limitResetsAt(taskID: task.id) != nil ? "Limit has reset, restarting…"
+                     : "Continue once the limit has reset")
+            }
+        } icon: {
+            Image(systemName: "pause.circle.fill")
+        }
+        .foregroundStyle(.secondary)
+        .fixedSize()
+    }
+
+    @ViewBuilder private var limitControls: some View {
+        Toggle("Restart task automatically", isOn: Binding(
+            get: { restartsAutomatically }, set: { model.setRestartsAfterLimit(taskID: task.id, $0) }))
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .fixedSize()
+        // Another agent isn't held by this one's limit: the task goes on there now.
+        let others = AgentKind.allCases.filter { $0 != task.agent && model.installedAgents[$0] != nil }
+        if !others.isEmpty {
+            Menu("Continue with") {
+                ForEach(others) { other in
+                    Section {
+                        Button("Default model") { model.setAgent(taskID: task.id, to: other, model: "") }
+                        ForEach(model.models[other] ?? []) { option in
+                            Button(option.name) { model.setAgent(taskID: task.id, to: other, model: option.id) }
+                        }
+                    } header: {
+                        Label(other.displayName, image: other.icon)
+                    }
+                }
+                // An agent updated since may offer new models.
+                .onAppear { Task { await model.reloadModels() } }
+            }
+            .buttonStyle(.glass)
+            .fixedSize()
+        }
+        if !model.waitsForLimit(task.id) && !(restartsAutomatically && model.limitResetsAt(taskID: task.id) != nil) {
+            Button("Continue Task") { model.resume(taskID: task.id) }.buttonStyle(.glassProminent)
         }
     }
 
