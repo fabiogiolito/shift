@@ -524,5 +524,19 @@ The 2-bullet minimum would mean making changes up. Hold off releasing until some
 - Text in empty states wraps more evenly]]></description>
       <enclosure url="https://github.com/fabiogiolito/shift/releases/download/v0.2.23/Shift-0.2.23.zip" sparkle:edSignature="h7NCuFFH3R97pIVYaNFBOD/fPC9SlQRh1UZxMgqJ7I3mE/Hsrr2dJ+mFm9+rwtSrGsykWrhBRLkcx4t8RhITAA==" length="6496253" type="application/octet-stream"/>
     </item>
+    <item>
+      <title>0.2.24</title>
+      <pubDate>Mon, 14 Dec 2026 00:06:50 +0000</pubDate>
+      <sparkle:version>46</sparkle:version>
+      <sparkle:shortVersionString>0.2.24</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown"><![CDATA[- Antigravity (Google's Gemini) joins Claude Code and Codex as a third agent, using the models on your account
+- When an agent hits its usage limit, continue the task with another agent in one click
+- Pick the agent and model for a new task right in the new task field, next to the base branch
+- Pull from and push to GitHub from a single GitHub menu in the toolbar
+- Model lists refresh without relaunching Shift
+- Closed tasks show the model they ran on]]></description>
+      <enclosure url="https://github.com/fabiogiolito/shift/releases/download/v0.2.24/Shift-0.2.24.zip" sparkle:edSignature="vH2ddkA0Hij4nDrY1Lrx6MPoeu226cUEB60cVuTO5x4aTMEKfkglNblgywCgRZ2sDFrwM6DDSAPHLr54OFFNDQ==" length="6576233" type="application/octet-stream"/>
+    </item>
   </channel>
 </rss>
