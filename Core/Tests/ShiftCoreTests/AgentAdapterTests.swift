@@ -619,6 +619,18 @@ final class AgentAdapterTests: XCTestCase {
     func testLiveCodexOptions() async throws { try await liveOptions(CodexAdapter()) }
     func testLiveGeminiOptions() async throws { try await liveOptions(GeminiAdapter()) }
 
+    /// Signed in, `agy models` lists the account's models, and a turn runs on one of them.
+    func testLiveGeminiModels() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["SHIFT_LIVE_AGENT_TESTS"] == "1", "live agent tests are off")
+        let models = await GeminiAdapter().models()
+        print("LIVE gemini models: \(models.map(\.id))")
+        let model = try XCTUnwrap(models.last)
+        let (root, worktree) = try scratchWorktree()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let turn = await liveTurn(GeminiAdapter(), "Reply with the word ok.", worktree: worktree, permissions: .auto, model: model.id)
+        guard case .finished(.completed) = turn.outcome else { return XCTFail(String(describing: turn.outcome)) }
+    }
+
     /// A prompt that forces a question comes back as needs_input with suggested replies.
     private func liveOptions(_ adapter: AgentAdapter) async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["SHIFT_LIVE_AGENT_TESTS"] == "1", "live agent tests are off")
@@ -657,9 +669,9 @@ final class AgentAdapterTests: XCTestCase {
 
     /// One turn that answers every approval request with `allow`.
     private func liveTurn(_ adapter: AgentAdapter, _ prompt: String, session: String? = nil, worktree: URL,
-                          permissions: AgentPermissions, allow: Bool = true)
+                          permissions: AgentPermissions, allow: Bool = true, model: String? = nil)
         async -> (outcome: AgentEvent?, session: String?, approvals: [String]) {
-        let request = AgentRequest(prompt: prompt, sessionID: session, worktree: worktree, permissions: permissions)
+        let request = AgentRequest(prompt: prompt, sessionID: session, worktree: worktree, permissions: permissions, model: model)
         var outcome: AgentEvent?, started: String?, approvals: [String] = []
         for await event in adapter.run(request) {
             switch event {

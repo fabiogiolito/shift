@@ -131,18 +131,15 @@ final class GeminiTests: XCTestCase {
         XCTAssertNil(GeminiAdapter.mode(.manual))
     }
 
-    /// `agy models`, laid out as Antigravity's docs show it.
+    /// `agy models` under `script`, as agy 1.5.30 prints it signed in (cut down): a spinner, then one model a line.
     func testModelsFromTheList() {
-        let list = """
-        Fetching available models...
-        gemini-4-neon-xhigh           Gemini 4 Neon (XHigh)
-        gemini-pro-orchestrator       Orchestrator (Carbon)
-        gemini-3.8-flash-high         Gemini 3.8 Flash (High)
-        """
+        let list = "\u{4}\u{8}\u{8}\r⠹ Fetching available models...\r⠸ Fetching available models...\r\u{1B}[Kgemini-4-neon-xhigh            Gemini 4 Neon (XHigh)\r\n"
+            + "gemini-pro-orchestrator        Orchestrator (Carbon)\r\n"
+            + "claude-opus-5-5-high           Claude Opus 5.5 (High)\r\n"
         XCTAssertEqual(GeminiAdapter.models(fromList: list), [
             AgentModel(id: "gemini-4-neon-xhigh", name: "Gemini 4 Neon (XHigh)"),
             AgentModel(id: "gemini-pro-orchestrator", name: "Orchestrator (Carbon)"),
-            AgentModel(id: "gemini-3.8-flash-high", name: "Gemini 3.8 Flash (High)"),
+            AgentModel(id: "claude-opus-5-5-high", name: "Claude Opus 5.5 (High)"),
         ])
         // agy 1.5.30, signed out.
         XCTAssertEqual(GeminiAdapter.models(fromList: "Fetching available models...\nError: Please sign in to view available models. Launch the CLI without arguments to sign in.\n"), [])

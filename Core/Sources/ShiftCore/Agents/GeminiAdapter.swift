@@ -27,19 +27,24 @@ public struct GeminiAdapter: AgentAdapter {
     }
 
     /// What `agy models` lists for the account. Signed out it prints only an error, and the list is empty.
+    /// It prints nothing unless its output is a terminal, so it runs under `script`, which gives it one.
     public func models() async -> [AgentModel] {
         await Task.detached {
             guard let agy = AgentEnvironment.detect(.gemini)?.path,
-                  let output = AgentEnvironment.capture(agy, ["models"], environment: AgentEnvironment.loginShell, timeout: 20)
+                  let output = AgentEnvironment.capture("/usr/bin/script", ["-q", "/dev/null", agy, "models"],
+                                                        environment: AgentEnvironment.loginShell, timeout: 20)
             else { return [] }
             return Self.models(fromList: output)
         }.value
     }
 
     /// One model a line, its id padded to a column, then its name: `gemini-4-neon-xhigh   Gemini 4 Neon (XHigh)`.
-    /// Anything else ("Fetching available models...", "Error: …") is skipped.
+    /// Anything else ("Fetching available models...", "Error: …") is skipped, and so is the terminal's spinner: what a
+    /// line's last carriage return left, without escape codes.
     static func models(fromList output: String) -> [AgentModel] {
-        output.components(separatedBy: .newlines).compactMap { line in
+        output.replacingOccurrences(of: "\u{1B}\\[[0-9;?]*[A-Za-z]", with: "", options: .regularExpression)
+            .components(separatedBy: "\n").compactMap { row in
+            let line = row.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "\r").last ?? ""
             guard let gap = line.range(of: #"\s{2,}"#, options: .regularExpression) else { return nil }
             let id = line[..<gap.lowerBound].trimmingCharacters(in: .whitespaces)
             let name = line[gap.upperBound...].trimmingCharacters(in: .whitespaces)
