@@ -239,7 +239,7 @@ private struct UsagePopover: View {
             }
         }
         .padding()
-        .frame(width: 260)
+        .frame(width: 320)
         // The bar only polls the active agent; fetch the other's once when peeked at.
         .task(id: agent) { if model.usage[agent] == nil { await model.refreshUsage(agent) } }
     }
