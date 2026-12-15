@@ -13,8 +13,8 @@ options:
 # scripts/release.sh bumps them, finding each version by its indentation.
 settings:
   base:
-    MARKETING_VERSION: "0.2.24"
-    CURRENT_PROJECT_VERSION: "46"
+    MARKETING_VERSION: "0.2.25"
+    CURRENT_PROJECT_VERSION: "47"
 packages:
   ShiftCore:
     path: Core
