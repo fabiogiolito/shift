@@ -538,5 +538,16 @@ The 2-bullet minimum would mean making changes up. Hold off releasing until some
 - Closed tasks show the model they ran on]]></description>
       <enclosure url="https://github.com/fabiogiolito/shift/releases/download/v0.2.24/Shift-0.2.24.zip" sparkle:edSignature="vH2ddkA0Hij4nDrY1Lrx6MPoeu226cUEB60cVuTO5x4aTMEKfkglNblgywCgRZ2sDFrwM6DDSAPHLr54OFFNDQ==" length="6576233" type="application/octet-stream"/>
     </item>
+    <item>
+      <title>0.2.25</title>
+      <pubDate>Tue, 15 Dec 2026 13:29:03 +0000</pubDate>
+      <sparkle:version>47</sparkle:version>
+      <sparkle:shortVersionString>0.2.25</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown"><![CDATA[- When an agent hits its usage limit, use Continue with to pick one of the other agents' models from a single menu
+- The usage limit row fits narrow windows: the toggle and buttons wrap onto their own lines
+- The usage popover is wider, so it fits the agent picker and all three agents]]></description>
+      <enclosure url="https://github.com/fabiogiolito/shift/releases/download/v0.2.25/Shift-0.2.25.zip" sparkle:edSignature="n7rK3dU4/wRqJ+ql1iA1Z+7vcwjg9viskyQ4eJIdwm+ptg62BKnn6qYXDcxpYevJ8DVxoPPtg9Ood5E+dWdbCg==" length="6603944" type="application/octet-stream"/>
+    </item>
   </channel>
 </rss>
