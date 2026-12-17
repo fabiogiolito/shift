@@ -212,6 +212,7 @@ struct ProjectSettingsView: View {
                     Button("Add Target") { addTarget(to: project) }
                 } else if current.type != .staticWebsite {
                     commandField("Start server", text: project.serverCommand, prompt: Text("pnpm dev --port $PORT"))
+                    commandField("Open at", text: project.serverAddress, prompt: Text("localhost:$PORT"))
                 }
             } header: {
                 Text("Development")
@@ -221,7 +222,8 @@ struct ProjectSettingsView: View {
                     usesBuild(current) && showsTargetList(current) ? "Each target runs in the task's worktree when you click its button."
                     : current.runsApp ? "Run opens the task's copy of the app when you click Run, with its own empty data, so tasks can run side by side."
                     : usesBuild(current) ? "Build runs in the task's worktree when you click Build; if the last line it prints is the path of a .app, Shift opens it."
-                    : "The server runs in each task's worktree with PORT set; leave it empty if the project has no dev server."))
+                    : "The server runs in each task's worktree with PORT set; leave it empty if the project has no dev server. "
+                      + "Open at is where the browser opens it, for a server reached at another address."))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
