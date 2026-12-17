@@ -63,15 +63,15 @@ final class RunControl: @unchecked Sendable {
 
 /// Runs `command` through the user's login shell, unsandboxed, and returns once it has exited.
 /// Cancelling the calling task kills the command and its children.
-/// ponytail: output is collected and returned at the end; stream it if setup logs need to be live.
+/// `onOutput` gets each chunk of output as it arrives; all of it is also returned at the end.
 func runShellCommand(_ command: String, directory: URL, environment: [String: String],
-                     grace: TimeInterval = 2) async throws -> CommandResult {
+                     grace: TimeInterval = 2, onOutput: (@Sendable (Data) -> Void)? = nil) async throws -> CommandResult {
     let control = RunControl()
     return try await withTaskCancellationHandler {
         try await withCheckedThrowingContinuation { continuation in
             Thread.detachNewThread {
                 continuation.resume(with: Result {
-                    try runShellCommand(command, directory: directory, environment: environment, control: control)
+                    try runShellCommand(command, directory: directory, environment: environment, control: control, onOutput: onOutput)
                 })
             }
         }
@@ -82,7 +82,7 @@ func runShellCommand(_ command: String, directory: URL, environment: [String: St
 }
 
 private func runShellCommand(_ command: String, directory: URL, environment: [String: String],
-                             control: RunControl) throws -> CommandResult {
+                             control: RunControl, onOutput: (@Sendable (Data) -> Void)?) throws -> CommandResult {
     let environment = AgentEnvironment.loginShell.merging(environment) { _, new in new }
     let shell = environment["SHELL"] ?? "/bin/zsh"
     let output = Pipe()
@@ -108,7 +108,15 @@ private func runShellCommand(_ command: String, directory: URL, environment: [St
     let collected = Collected()
     let done = DispatchSemaphore(value: 0)
     Thread.detachNewThread {
-        collected.data = output.fileHandleForReading.readDataToEndOfFile()
+        let reading = output.fileHandleForReading
+        if let onOutput {
+            while case let chunk = reading.availableData, !chunk.isEmpty {
+                collected.data.append(chunk)
+                onOutput(chunk)
+            }
+        } else {
+            collected.data = reading.readDataToEndOfFile()
+        }
         done.signal()
     }
     var raw: Int32 = 0

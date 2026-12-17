@@ -866,6 +866,10 @@ final class GitServiceTests: XCTestCase {
                        "github.com refused the push: Internal Server Error")
         XCTAssertEqual(message("Welcome!\nerror: src refspec main does not match any"),
                        "Could not push to origin: src refspec main does not match any")
+        XCTAssertEqual(message("Enumerating objects: 5, done.\rWriting objects:  40% (2/5)\rWelcome!\n"),
+                       "Could not push to origin: Welcome!")
+        XCTAssertEqual(GitService.pushProgress("Counting objects: 100% (5/5)\rWriting objects:   9% (1/11)\rWriting objects:  45% (5/11), 1.00 MiB | 2.00 MiB/s\r"), 0.45)
+        XCTAssertNil(GitService.pushProgress("Counting objects: 100% (5/5), done.\n"))
         XCTAssertEqual(GitService.host(of: "ssh://git@example.com:2222/x.git"), "example.com")
         XCTAssertEqual(GitService.host(of: "/tmp/remote.git"), "/tmp/remote.git")
     }

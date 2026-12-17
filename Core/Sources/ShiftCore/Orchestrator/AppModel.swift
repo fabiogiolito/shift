@@ -28,6 +28,10 @@ public final class AppModel {
 
     public typealias PushState = ShiftProtocol.PushState
 
+    /// Pushes running now, by "project · branch": how much of each is uploaded, 0 to 1 (0 until git
+    /// starts sending).
+    public private(set) var pushProgress: [String: Double] = [:]
+
     /// Each task's latest pull request, as of the last check. No entry: none, or not known (no `gh`).
     public internal(set) var pullRequests: [TaskItem.ID: PullRequest] = [:]
     private var refreshingPullRequests: Set<Project.ID> = []
@@ -1030,7 +1034,7 @@ public final class AppModel {
         pushStates[projectID]?.isPushing = true
         do {
             for branch in state.branches {
-                try await services.git.push(repo: project.repoURL, branch: branch, remote: state.remote)
+                try await push(branch, of: project, to: state.remote, git: services.git)
             }
         } catch {
             lastError = Self.firstLine(Self.describe(error))
@@ -1039,6 +1043,17 @@ public final class AppModel {
         await refreshPushState(projectID: projectID)
         // The remote's changes may have moved a base: other tasks may not merge cleanly any more.
         await refreshMergeability()
+    }
+
+    /// `git.push`, showing its progress in `pushProgress` meanwhile.
+    private func push(_ branch: String, of project: Project, to remote: String, git: GitServicing) async throws {
+        let key = "\(project.name) · \(branch)"
+        pushProgress[key] = 0
+        defer { pushProgress[key] = nil }
+        try await git.push(repo: project.repoURL, branch: branch, remote: remote) { fraction in
+            // A report that arrives after the push ended must not bring it back.
+            Task { @MainActor in if self.pushProgress[key] != nil { self.pushProgress[key] = fraction } }
+        }
     }
 
     /// Brings in what the remote's copy of the project's base has: a fast-forward, or a merge with the local
@@ -1091,7 +1106,7 @@ public final class AppModel {
             if FileManager.default.fileExists(atPath: task.worktreePath) {
                 try await services.git.commitAll(worktree: task.worktreeURL, message: task.title)
             }
-            try await services.git.push(repo: project.repoURL, branch: task.branch, remote: remote)
+            try await push(task.branch, of: project, to: remote, git: services.git)
             // GitHub may take a moment to show the new head; the next check has it.
             if pullRequests[taskID]?.state == .open { pullRequests[taskID]?.hasNewWork = false }
         } catch {
@@ -1127,7 +1142,7 @@ public final class AppModel {
             return nil
         }
         do {
-            try await services.git.push(repo: project.repoURL, branch: task.branch, remote: remote)
+            try await push(task.branch, of: project, to: remote, git: services.git)
         } catch {
             lastError = "Could not push \(task.title): \(Self.firstLine(Self.describe(error)))"
             return nil

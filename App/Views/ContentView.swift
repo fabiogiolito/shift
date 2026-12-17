@@ -91,6 +91,9 @@ struct ContentView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
             }
         }
+        .overlay(alignment: .bottom) {
+            if !model.pushProgress.isEmpty { PushProgressPanel(pushes: model.pushProgress).padding(.bottom, barHeight + 12) }
+        }
         .frame(minWidth: 960, minHeight: 600)
         // Opens on the selected task's project; otherwise clearing a mismatched project would drop the task,
         // e.g. when a notification click reopens the window on a task in another project.
@@ -178,4 +181,25 @@ struct ContentView: View {
 
 #Preview {
     ContentView().environment(AppModel.preview())
+}
+
+/// What is being pushed and how far along each upload is, while a push runs.
+private struct PushProgressPanel: View {
+    let pushes: [String: Double]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Pushing to Git").font(.headline)
+            ForEach(pushes.keys.sorted(), id: \.self) { name in
+                let fraction = pushes[name] ?? 0
+                // Indeterminate while git is still counting and compressing; a bar once it sends.
+                ProgressView(value: fraction > 0 ? fraction : nil) {
+                    Text(name).font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding()
+        .frame(width: 320)
+        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+    }
 }
