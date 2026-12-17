@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 public struct GitError: LocalizedError, Equatable, Sendable {
     public var message: String
@@ -8,7 +9,7 @@ public struct GitError: LocalizedError, Equatable, Sendable {
 public struct GitService: GitServicing {
     public init() {}
 
-    /// How long a push may take before it is stopped.
+    /// How long a push may go without a word from git before it is stopped.
     var pushTimeout: TimeInterval = 60
 
     // MARK: - Basics
@@ -403,15 +404,23 @@ public struct GitService: GitServicing {
         return Int(try await git(["rev-list", "--count", range], in: repo)) ?? 0
     }
 
-    public func push(repo: URL, branch: String, remote: String) async throws {
+    public func push(repo: URL, branch: String, remote: String,
+                     progress: @escaping @Sendable (Double) -> Void) async throws {
         let publish = await !remoteHasBranch(repo: repo, branch: branch, remote: remote)
-        let args = ["push"] + (publish ? ["-u"] : []) + [remote, branch]
-        var failure = try await gitOverNetwork(args, repo: repo, remote: remote)
+        // --progress: git reports it without a terminal too, which also keeps a long upload from timing out.
+        let args = ["push", "--progress"] + (publish ? ["-u"] : []) + [remote, branch]
+        let onOutput: @Sendable (String) -> Void = { if let fraction = Self.pushProgress($0) { progress(fraction) } }
+        var failure = try await gitOverNetwork(args, repo: repo, remote: remote, onOutput: onOutput)
         if let output = failure, Self.isBehindRemote(output) {
             try await bringInRemoteChanges(repo: repo, branch: branch, remote: remote)
-            failure = try await gitOverNetwork(args, repo: repo, remote: remote)
+            failure = try await gitOverNetwork(args, repo: repo, remote: remote, onOutput: onOutput)
         }
         if let failure { throw await pushError(failure, repo: repo, remote: remote, branch: branch) }
+    }
+
+    /// The last "Writing objects: 45% (…)" in git's progress output, as 0.45. nil if it has none.
+    static func pushProgress(_ output: String) -> Double? {
+        output.matches(of: #/Writing objects:\s+(\d+)%/#).last.flatMap { Double($0.1) }.map { $0 / 100 }
     }
 
     // MARK: - Pull requests
@@ -509,7 +518,8 @@ public struct GitService: GitServicing {
     }
 
     /// Runs a git command that talks to `remote`. Returns its output if it failed, nil if it worked.
-    private func gitOverNetwork(_ gitArgs: [String], repo: URL, remote: String) async throws -> String? {
+    private func gitOverNetwork(_ gitArgs: [String], repo: URL, remote: String,
+                                onOutput: (@Sendable (String) -> Void)? = nil) async throws -> String? {
         let args = ["env", "-u", "GIT_DIR", "-u", "GIT_WORK_TREE", "-u", "GIT_INDEX_FILE", "/usr/bin/git"] + gitArgs
         let command = args.map(Self.quoted).joined(separator: " ")
         // Through the login shell like the agents: credential helpers and SSH agents set up there (gh, a
@@ -517,19 +527,29 @@ public struct GitService: GitServicing {
         // an empty GIT_ASKPASS also overrides core.askPass and SSH_ASKPASS.
         let env = ["GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "SSH_ASKPASS": "", "SSH_ASKPASS_REQUIRE": "never",
                    "LC_ALL": "C"]
-        let (result, timedOut) = try await shell(command, repo: repo, env: env)
+        let (result, timedOut) = try await shell(command, repo: repo, env: env, onOutput: onOutput)
         guard result.exitCode != 0 else { return nil }
         if timedOut { throw GitError(message: "\(remote) took too long to answer and was stopped. Try again.") }
         return result.output
     }
 
-    /// Runs a command through the login shell, stopping it after `pushTimeout`.
-    private func shell(_ command: String, repo: URL, env: [String: String]) async throws -> (CommandResult, timedOut: Bool) {
-        let work = Task { try await runShellCommand(command, directory: repo, environment: env) }
+    /// Runs a command through the login shell, stopping it once it has printed nothing for `pushTimeout`.
+    private func shell(_ command: String, repo: URL, env: [String: String],
+                       onOutput: (@Sendable (String) -> Void)? = nil) async throws -> (CommandResult, timedOut: Bool) {
+        let lastOutput = OSAllocatedUnfairLock(initialState: Date())
+        let work = Task {
+            try await runShellCommand(command, directory: repo, environment: env) { chunk in
+                lastOutput.withLock { $0 = Date() }
+                onOutput?(String(decoding: chunk, as: UTF8.self))
+            }
+        }
         let timeout = pushTimeout
         let timer = Task {
-            try await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
-            work.cancel()
+            while true {
+                let quiet = lastOutput.withLock { Date().timeIntervalSince($0) }
+                if quiet >= timeout { work.cancel(); return }
+                try await Task.sleep(nanoseconds: UInt64((timeout - quiet) * 1_000_000_000))
+            }
         }
         defer { timer.cancel() }
         let result = try await work.value
@@ -568,7 +588,12 @@ public struct GitService: GitServicing {
             return "\(host(of: url)) refused the push: \(reason)"
         }
         // The login shell's own output may come first: git's error line, if there is one, says the most.
-        let lines = output.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        // \r too: --progress redraws its lines in place. Its lines are not the error.
+        let progress = ["Enumerating objects:", "Counting objects:", "Delta compression", "Compressing objects:",
+                        "Writing objects:", "Total "]
+        let lines = output.components(separatedBy: .newlines).filter { line in
+            !line.trimmingCharacters(in: .whitespaces).isEmpty && !progress.contains { line.hasPrefix($0) }
+        }
         let line = lines.first { $0.hasPrefix("fatal: ") || $0.hasPrefix("error: ") } ?? lines.first ?? "git push failed"
         return "Could not \(verb) \(remote): "
             + line.trimmingCharacters(in: .whitespaces)

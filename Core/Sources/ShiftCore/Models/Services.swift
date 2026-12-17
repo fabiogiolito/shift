@@ -74,8 +74,9 @@ public protocol GitServicing: Sendable {
     /// `git push <remote> <branch>`, never forced, publishing the branch (`-u`) if the remote lacks it.
     /// If the remote has commits the branch lacks, merges them in and pushes again; on a conflict the
     /// branch is left as it was and it throws.
-    /// Never waits for a password and gives up after a timeout. Throws a plain-language message.
-    func push(repo: URL, branch: String, remote: String) async throws
+    /// Never waits for a password and gives up once git goes quiet for a while. Throws a plain-language
+    /// message. `progress` gets how much of the upload is done, 0 to 1, as git reports it.
+    func push(repo: URL, branch: String, remote: String, progress: @escaping @Sendable (Double) -> Void) async throws
 
     /// The repo's pull requests by head branch, the newest for each, from the GitHub CLI. `github` is
     /// "owner/repo". Throws if `gh` is missing, signed out or offline. Never asks for anything.
@@ -92,6 +93,12 @@ public protocol GitServicing: Sendable {
     /// Fetches `branch` from `remote` and brings it in: a fast-forward if it can, else a merge commit. On a
     /// conflict nothing changes and `.conflict` is returned. Throws a plain-language message.
     func pull(repo: URL, branch: String, remote: String) async throws -> MergeResult
+}
+
+extension GitServicing {
+    public func push(repo: URL, branch: String, remote: String) async throws {
+        try await push(repo: repo, branch: branch, remote: remote) { _ in }
+    }
 }
 
 // MARK: - Agents

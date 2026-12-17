@@ -166,7 +166,8 @@ final class MockGit: GitServicing {
     func remote(repo: URL, branch: String) async -> String? { remoteName }
     func remoteURL(repo: URL, remote: String) async -> String? { "git@github.com:owner/repo.git" }
     func unpushedCount(repo: URL, branch: String, remote: String) async throws -> Int { unpushed }
-    func push(repo: URL, branch: String, remote: String) async throws {
+    func push(repo: URL, branch: String, remote: String, progress: @escaping @Sendable (Double) -> Void) async throws {
+        progress(0.5)
         await pushGate?.wait()
         if let pushError { throw pushError }
         calls.append("push \(branch) to \(remote)")
