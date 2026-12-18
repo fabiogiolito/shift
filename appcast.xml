@@ -549,5 +549,15 @@ The 2-bullet minimum would mean making changes up. Hold off releasing until some
 - The usage popover is wider, so it fits the agent picker and all three agents]]></description>
       <enclosure url="https://github.com/fabiogiolito/shift/releases/download/v0.2.25/Shift-0.2.25.zip" sparkle:edSignature="n7rK3dU4/wRqJ+ql1iA1Z+7vcwjg9viskyQ4eJIdwm+ptg62BKnn6qYXDcxpYevJ8DVxoPPtg9Ood5E+dWdbCg==" length="6603944" type="application/octet-stream"/>
     </item>
+    <item>
+      <title>0.2.26</title>
+      <pubDate>Fri, 18 Dec 2026 14:39:16 +0000</pubDate>
+      <sparkle:version>48</sparkle:version>
+      <sparkle:shortVersionString>0.2.26</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown"><![CDATA[- Set a custom address for a project's server (like `app-local.example.com/?port=$PORT`), used by the server button, ⌘R and Open in Browser
+- Pushing to Git shows a progress panel with the upload percentage, and slow pushes no longer time out while they're still uploading]]></description>
+      <enclosure url="https://github.com/fabiogiolito/shift/releases/download/v0.2.26/Shift-0.2.26.zip" sparkle:edSignature="KvVRJ82Kx1gWQBR0X0IqsRpdMr7UWCMGmtszSd8kC130VYdd7toQnwWTSJU27bO9Sy4SJ2psD2Nd85viItzkDw==" length="6620449" type="application/octet-stream"/>
+    </item>
   </channel>
 </rss>
