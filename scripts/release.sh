@@ -165,7 +165,7 @@ CMDS=
 if [ -n "$MAC" ]; then
   # Appcast item. Sparkle reads markdown release notes when marked as such, HTML otherwise.
   if [ -n "$SHIFT_FEED_URL" ]; then URL=${SHIFT_FEED_URL%/*}/Shift-$VERSION.zip
-  else URL=https://github.com/fabiogiolito/shift/releases/download/v$VERSION/Shift-$VERSION.zip; fi
+  else URL=https://github.com/shift-agents/shift/releases/download/v$VERSION/Shift-$VERSION.zip; fi
   DESC=
   if [ -n "$NOTES" ]; then
     case $NOTES in *.md|*.markdown) FORMAT=' sparkle:format="markdown"' ;; *) FORMAT= ;; esac

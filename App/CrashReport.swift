@@ -8,7 +8,7 @@ import AppKit
 @MainActor
 enum CrashReport {
     private static let seenKey = "lastCrashReportSeen"
-    private static let issuesURL = "https://github.com/fabiogiolito/shift/issues/new"
+    private static let issuesURL = "https://github.com/shift-agents/shift/issues/new"
     /// The window's `.task` runs again when it is reopened.
     private static var checked = false
 

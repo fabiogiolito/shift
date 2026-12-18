@@ -14,7 +14,7 @@ Add a local Git project, describe what you want changed, and Shift gives each ta
 
 ## Install
 
-Download `Shift-<version>.zip` from [Releases](https://github.com/fabiogiolito/shift/releases), unzip, and move Shift to Applications.
+Download `Shift-<version>.zip` from [Releases](https://github.com/shift-agents/shift/releases), unzip, and move Shift to Applications.
 
 Builds are not notarized yet, so macOS blocks the first launch: open Shift once, dismiss the warning, then go to System Settings → Privacy & Security and click **Open Anyway**.
 

@@ -11,6 +11,7 @@ iOS/Info.plist
 # docs/ is the website; everything else in it is local only
 docs/*
 !docs/README.md
+!docs/CNAME
 !docs/index.html
 !docs/privacy.html
 !docs/support.html
