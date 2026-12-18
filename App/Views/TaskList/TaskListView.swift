@@ -98,7 +98,7 @@ struct TaskListView: View {
                 ToolbarItem {
                     let opening = model.openingBase.contains(project.id)
                     Button {
-                        Task { if let url = await model.baseServerURL(projectID: project.id) { ExternalApps().openInBrowser(url) } }
+                        Task { if let url = await model.baseBrowserURL(projectID: project.id) { ExternalApps().openInBrowser(url) } }
                     } label: {
                         if opening {
                             ProgressView().controlSize(.small)

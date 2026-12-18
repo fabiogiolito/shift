@@ -1265,6 +1265,14 @@ public final class AppModel {
         return await isContained() != true
     }
 
+    /// What the browser opens for the project's base branch: `baseServerURL` at the project's server address.
+    /// Another Mac's project keeps its preview link.
+    public func baseBrowserURL(projectID: Project.ID) async -> URL? {
+        guard let url = await baseServerURL(projectID: projectID) else { return nil }
+        guard peer(forProject: projectID) == nil, let port = url.port, let project = project(projectID) else { return url }
+        return project.serverURL(port: port) ?? url
+    }
+
     /// The project's base branch in the browser: its base server, started again first if it stopped, once it
     /// answers. Nil (and `lastError`) if it never does.
     public func baseServerURL(projectID: Project.ID) async -> URL? {

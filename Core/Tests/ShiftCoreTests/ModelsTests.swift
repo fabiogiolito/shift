@@ -2,6 +2,17 @@ import XCTest
 @testable import ShiftCore
 
 final class ModelsTests: XCTestCase {
+    func testServerOpensAtTheProjectsAddress() throws {
+        var project = Project(name: "P", repoPath: "/p", baseBranch: "main")
+        XCTAssertEqual(project.serverURL(port: 3000)?.absoluteString, "http://localhost:3000")
+        project.serverAddress = " app-local.pin.com/?port=$PORT "
+        XCTAssertEqual(project.serverURL(port: 3000)?.absoluteString, "http://app-local.pin.com/?port=3000")
+        project.serverAddress = "https://app.test:${PORT}/x"
+        XCTAssertEqual(project.serverURL(port: 4000)?.absoluteString, "https://app.test:4000/x")
+        let decoded = try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(project))
+        XCTAssertEqual(decoded.serverAddress, "https://app.test:${PORT}/x")
+    }
+
     func testStatusChangesThatNotify() {
         XCTAssertTrue(TaskStatus.completed.notifies(from: .working))
         XCTAssertTrue(TaskStatus.needsInput.notifies(from: .working))

@@ -268,9 +268,9 @@ struct TaskDetailView: View {
                         model.updateProject(updated)
                     }
                     .buttonStyle(.glass).controlSize(.small)
-                } else if let server = model.remotePreviewURL(taskID: taskID) ?? task.serverURL, let port = task.port {
+                } else if let port = task.port, let server = model.remotePreviewURL(taskID: taskID) ?? project.serverURL(port: port) {
                     let tailnet = model.peer(forTask: taskID) != nil ? nil : model.tailnetHost.flatMap { URL(string: "https://\($0):\(port)") }
-                    Group { serverButton(local: server, tailnet: tailnet, port: port) }
+                    Group { serverButton(local: server, tailnet: tailnet, port: port, custom: !project.serverAddress.isEmpty) }
                     .task(id: task.port) {
                         while !Task.isCancelled {
                             let alive = await model.isServerRunning(taskID: taskID)
@@ -305,7 +305,8 @@ struct TaskDetailView: View {
 
     /// Opens the server in the browser. The dropdown restarts it, shows its log and, with Tailscale on, chooses between
     /// localhost and the tailnet: the choice opens and stays as the main button, for every task.
-    private func serverButton(local: URL, tailnet: URL?, port: Int) -> some View {
+    /// `custom`: the project opens its server at an address of its own, which the button names.
+    private func serverButton(local: URL, tailnet: URL?, port: Int, custom: Bool) -> some View {
         let opened = opensTailnet ? tailnet ?? local : local
         let help = self.server == .up || self.server == nil
             ? (opened == tailnet ? "Open \(opened.absoluteString), reachable from any device on your tailnet" : "Open in browser")
@@ -313,13 +314,13 @@ struct TaskDetailView: View {
         let label = HStack(spacing: 6) {
             Image(systemName: "circle.fill").imageScale(.small)
                 .foregroundStyle(self.server?.color ?? .secondary)
-            Text(opened == tailnet ? "Tailscale" : "localhost:\(String(port))")
+            Text(opened == tailnet ? "Tailscale" : custom ? local.host ?? local.absoluteString : "localhost:\(String(port))")
             Image(systemName: "arrow.up.right").imageScale(.small)
         }
         return SplitButton { open(opened) } label: { label } menu: {
             if let tailnet {
                 // A toggle for its checkmark. It fires on the chosen one too, which opens it again.
-                Toggle("Localhost", isOn: Binding(get: { !opensTailnet }, set: { _ in
+                Toggle(custom ? local.host ?? "Local" : "Localhost", isOn: Binding(get: { !opensTailnet }, set: { _ in
                     opensTailnet = false
                     apps.openInBrowser(local)
                 }))
@@ -341,7 +342,7 @@ struct TaskDetailView: View {
     /// What the server button opens: localhost, or the tailnet when that's the chosen one.
     private func previewURL(_ task: TaskItem, _ project: Project) -> URL? {
         if let remote = model.remotePreviewURL(taskID: task.id) { return project.isApp || project.serversOff ? nil : remote }
-        guard !project.isApp, !project.serversOff, let local = task.serverURL, let port = task.port else { return nil }
+        guard !project.isApp, !project.serversOff, let port = task.port, let local = project.serverURL(port: port) else { return nil }
         return opensTailnet ? model.tailnetHost.flatMap { URL(string: "https://\($0):\(port)") } ?? local : local
     }
 

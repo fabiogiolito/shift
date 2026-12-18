@@ -265,6 +265,9 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
     /// Shell command that starts the dev server, e.g. `pnpm dev`. Empty = no server.
     /// Run with `PORT=<port>` in the environment; `$PORT` in the command is expanded by the shell.
     public var serverCommand: String
+    /// Where the browser opens a server, with `$PORT` for its port, e.g. `app-local.example.com/?port=$PORT`,
+    /// for a server reached at another address. Empty = `localhost:$PORT`.
+    public var serverAddress = ""
     /// Shell command run once in each new task's worktree before the server and agent start,
     /// e.g. `pnpm install && cp "$SHIFT_REPO/.env" .`. Empty = nothing to prepare.
     /// Run with `SHIFT_REPO`, `SHIFT_WORKTREE` and `PORT` in the environment.
@@ -340,6 +343,7 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         baseBranch = try values.decode(String.self, forKey: .baseBranch)
         defaultAgent = try values.decode(AgentKind.self, forKey: .defaultAgent)
         serverCommand = try values.decode(String.self, forKey: .serverCommand)
+        serverAddress = try values.decodeIfPresent(String.self, forKey: .serverAddress) ?? ""
         // Absent in state saved before these existed.
         setupCommand = try values.decodeIfPresent(String.self, forKey: .setupCommand) ?? ""
         // State saved before there were targets has a single command.
@@ -367,6 +371,14 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
     private enum LegacyKeys: String, CodingKey { case buildCommand }
 
     public var repoURL: URL { URL(fileURLWithPath: repoPath) }
+
+    /// Where the browser opens the server on `port`: `serverAddress` with it filled in, else localhost.
+    public func serverURL(port: Int) -> URL? {
+        let address = serverAddress.trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: "${PORT}", with: String(port)).replacingOccurrences(of: "$PORT", with: String(port))
+        guard !address.isEmpty else { return URL(string: "http://localhost:\(port)") }
+        return URL(string: address.contains("://") ? address : "http://" + address)
+    }
     /// An app is tested by building it, not on a dev server: its tasks get no server and no port.
     public var isApp: Bool { type == .nativeApp || buildTargets.contains(where: \.hasCommand) }
     /// Whether one of its targets keeps running while the app is open, or would once an Electron app has its command.
